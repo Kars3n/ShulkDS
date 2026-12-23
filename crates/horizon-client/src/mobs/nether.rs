@@ -133,6 +133,9 @@ impl Goal for BlazeAttack {
 }
 /// `Blaze.aiStep`: slow falling, the burning sound and smoke.
 pub fn blaze_ai_step(m: &mut Mob, events: &mut Vec<MobEvent>) {
+    if !m.kind.id.starts_with("minecraft:") {
+        return;
+    }
     if !m.on_ground && m.velocity.y < 0.0 {
         m.velocity.y *= 0.6;
     }

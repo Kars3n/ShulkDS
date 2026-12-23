@@ -1,23 +1,20 @@
-ShulkDS `1.1.0` brings dark mode, themed dual-screen menus, title panorama and backdrop pickers, widescreen world exit previews, Play with Friends short invite codes, direct inventory drag-and-drop, and a piston fix.
+ShulkDS `1.1.1` adds the featured `shulk.sensh.in` server card, a dedicated in-game Server Menu, a BisectHosting partner banner, and general engine and gameplay fixes.
 
 > **Disclaimer:** Unofficial community port built on Horizon and Starling. You must provide your own legally owned copy of Minecraft: Java Edition.
 
 ## Highlights
 
-- **Optional Dark Mode:** Added a dark theme toggle with dedicated dark-mode UI panels, slots, and accents across menus and sub-screens.
-- **Themed Menus and Sub-Screens:** Restyled the menus and sub-screens to match the dual-screen interface.
-- **Title Panorama & Backdrop Pickers:** Added pickers for the title screen panorama with HD panoramas and the bottom-screen backdrop texture.
-- **World Exit Previews:** Saving and quitting a world now captures a widescreen preview image shown in the Singleplayer world list.
-- **Play with Friends & Short Invite Codes:** Added a Play with Friends button and themed menu with short, easy-to-share invite codes and silent invite startup.
-- **Direct Inventory Drag-and-Drop:** Added direct drag-and-drop slot swapping and a drag-only hotbar option.
-- **Piston Fix:** Fixed an issue where block replacement could accidentally break the base of a moving piston.
+- **Featured Official Server Card:** The Multiplayer menu now highlights `shulk.sensh.in` at the top of the list.
+- **New In-Game Server Menu:** Press D-Pad Right while playing on `shulk.sensh.in` to open a dedicated top-screen menu with Homes, TPA, Enchants, and Commands tabs.
+- **BisectHosting Partner Banner:** Added a quick link in the Multiplayer screen for 25% off your own server with code SHULK.
+- **Engine & Gameplay Fixes:** Various general fixes across brewing, particles, mobs, growth, motion, and auto-smelt/XP handling.
 
 ## Install
 
-- Update in-game via **Options -> ShulkDS Settings -> Check for Updates**, or download and install **`shulkds-1.1.0-arm64-v8a.apk`** over an existing ShulkDS release build.
+- Update in-game via **Options -> ShulkDS Settings -> Check for Updates**, or download and install **`shulkds-1.1.1-arm64-v8a.apk`** over an existing ShulkDS release build.
 
 ## SHA-256
 
 ```text
-fd102b5bcadc8b43a001eb6ef936b3c9830966e67269639fd18900308b972a04  shulkds-1.1.0-arm64-v8a.apk
+223afb23017800b549b2e9902085a765cc6e95af91e92f7a418d1f5c4af4a1e3  shulkds-1.1.1-arm64-v8a.apk
 ```

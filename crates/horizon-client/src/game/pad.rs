@@ -408,6 +408,15 @@ impl Game<'_> {
                 }
             }
             return Ok(());
+        } else if button == Button::DPadRight
+            && self.screen == Screen::Playing
+            && self.title.is_none()
+            && self.is_on_shulk_server()
+        {
+            if down {
+                self.open_shulkds_server_menu();
+            }
+            return Ok(());
         } else if button == Button::Select && self.screen == Screen::Playing && self.title.is_none()
         {
             if down {

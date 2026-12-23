@@ -2447,17 +2447,53 @@ impl Game<'_> {
     ) -> Vec<(horizon_client::text::Text, u32)> {
         self.stack_tooltip_lines(stack, false, false)
     }
+    /// Format enchantment tooltip lines `(label, is_curse)` in `#tooltip_order`,
+    /// preferring server-synced `minecraft:enchantment` registry entries for custom
+    /// data-driven enchantments (including `#minecraft:curse` red styling and
+    /// suppressing `I` when `max_level == 1`).
+    fn format_enchantment_tooltip_lines(
+        &self,
+        levels: &[(std::sync::Arc<str>, u32)],
+    ) -> Vec<(String, bool)> {
+        let e = &self.stations().enchantments;
+        let resolve = |id: &str, level: u32| -> (String, bool) {
+            if e.get(id).is_some() {
+                let (name, curse) = e.full_name(id, level);
+                let synced_curse = self
+                    .remote
+                    .as_ref()
+                    .is_some_and(|r| r.registries.enchantment_in_tag("minecraft:curse", id));
+                (name, curse || synced_curse)
+            } else if let Some(synced) = self.synced_enchantment_full_name(id, level) {
+                synced
+            } else {
+                e.full_name(id, level)
+            }
+        };
+        let order = e.tag("minecraft:tooltip_order");
+        let mut out = Vec::new();
+        for id in order {
+            if let Some((_, l)) = levels.iter().find(|(k, _)| k == id) {
+                out.push(resolve(id, *l));
+            }
+        }
+        for (id, l) in levels {
+            if !order.contains(id) {
+                out.push(resolve(id, *l));
+            }
+        }
+        out
+    }
     /// Localized enchantment display lines `(label, is_curse)` in `#tooltip_order`,
     /// covering both stored enchantments (Enchanted Books) and applied enchantments.
     pub(super) fn stack_enchantment_display(&self, stack: &ItemStack) -> Vec<(String, bool)> {
         let display = horizon_client::item_tooltip::TooltipDisplay::for_stack(stack);
-        let e = &self.stations().enchantments;
         let mut enchants = Vec::new();
         if display.shows("minecraft:stored_enchantments") {
-            enchants.extend(e.tooltip(stack.stored_enchantments()));
+            enchants.extend(self.format_enchantment_tooltip_lines(stack.stored_enchantments()));
         }
         if display.shows("minecraft:enchantments") {
-            enchants.extend(e.tooltip(stack.enchantments()));
+            enchants.extend(self.format_enchantment_tooltip_lines(stack.enchantments()));
         }
         enchants
     }
@@ -2712,7 +2748,7 @@ impl Game<'_> {
             push(&mut lines, format!(" {m}"), rgba(170, 170, 170, 255));
         }
         if display.shows("minecraft:stored_enchantments") {
-            for (text, curse) in e.tooltip(stack.stored_enchantments()) {
+            for (text, curse) in self.format_enchantment_tooltip_lines(stack.stored_enchantments()) {
                 push(
                     &mut lines,
                     text,
@@ -2725,7 +2761,7 @@ impl Game<'_> {
             }
         }
         if display.shows("minecraft:enchantments") {
-            for (text, curse) in e.tooltip(stack.enchantments()) {
+            for (text, curse) in self.format_enchantment_tooltip_lines(stack.enchantments()) {
                 push(
                     &mut lines,
                     text,

@@ -1540,7 +1540,12 @@ impl MotionWorld<'_, '_, '_> {
                     },
                 ));
             }
-            let magma = under.is_some_and(|s| s.name == "minecraft:magma_block");
+            let magma = under.is_some_and(|s| {
+                s.name == "minecraft:magma_block"
+                    || (!s.name.starts_with("minecraft:") && s.name.ends_with(":geyser"))
+                    || (s.name.contains("fire_bowl")
+                        && s.properties.get("fire").is_some_and(|v| v == "true"))
+            });
             let slime = under.is_some_and(|s| s.name == "minecraft:slime_block");
             if magma && !self.player.shift_key_down {
                 self.environment_hurt("minecraft:hot_floor", 1.0)?;

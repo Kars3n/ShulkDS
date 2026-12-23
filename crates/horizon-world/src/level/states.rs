@@ -230,6 +230,13 @@ impl StateTable {
     pub fn block_by_name(&self, name: &str) -> Option<BlockId> {
         self.by_name.get(name).copied()
     }
+    /// First registered non-vanilla block whose name ends with `suffix` (e.g. `":blue_obsidian"`).
+    pub fn block_by_suffix(&self, suffix: &str) -> Option<BlockId> {
+        self.by_name
+            .iter()
+            .find(|(name, _)| !name.starts_with("minecraft:") && name.ends_with(suffix))
+            .map(|(_, &id)| id)
+    }
     pub fn default_state(&self, block: BlockId) -> BlockStateId {
         self.info(block).default
     }

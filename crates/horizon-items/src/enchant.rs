@@ -596,6 +596,16 @@ impl Enchantments {
                 .sum()
         })
     }
+    /// True if any enchantment on `stack` declares a truthy effect under `key`.
+    pub fn has_effect(&self, stack: Option<&ItemStack>, key: &str) -> bool {
+        let Some(stack) = stack else { return false };
+        stack.enchantments().iter().any(|(id, level)| {
+            *level > 0
+                && self
+                    .get(id)
+                    .is_some_and(|e| e.effects.get(key).is_some_and(|v| v.as_bool().unwrap_or(true)))
+        })
+    }
     fn entity_matches(&self, spec: &Value, entity: Option<&str>) -> bool {
         let Some(entity) = entity else { return false };
         match spec.as_str() {

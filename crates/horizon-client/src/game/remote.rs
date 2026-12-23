@@ -1125,6 +1125,7 @@ impl Game<'_> {
         }
         self.apply_settings();
         self.clear_waypoints();
+        self.shulkds_server_menu.reset_for_disconnect();
         self.boss_overlay.reset();
         // The chat's tree until the server sends its own, or forever when it
         // sends none: the game's own, plus the commands native mods own.
@@ -1305,6 +1306,7 @@ impl Game<'_> {
             self.extras_left();
         }
         self.clear_waypoints();
+        self.shulkds_server_menu.reset_for_disconnect();
         self.hud_disconnected();
         // Vanilla's Hud also ticks on the title and connect screens, so the
         // action bar has run out by the next world; Horizon's ticks in one.
@@ -2320,6 +2322,7 @@ impl Game<'_> {
                     self.hud_disconnected();
                     self.score.board = Default::default();
                     self.clear_waypoints();
+        self.shulkds_server_menu.reset_for_disconnect();
                     if let Some(r) = self.remote.as_mut() {
                         r.attachments.clear();
                         r.players.clear();
@@ -3536,6 +3539,12 @@ impl Game<'_> {
             // The server's recipes its native mods asked to send.
             C::CustomPayload(p) if p.channel == horizon_client::lan::recipes::CONTENT_CHANNEL => {
                 self.remote_recipe_content(&p.data);
+            }
+            // ShulkCore server menu snapshot (`shulkds:server_menu`).
+            C::CustomPayload(p)
+                if p.channel == super::shulkds_server_menu::SERVER_MENU_CHANNEL =>
+            {
+                self.remote_shulkds_server_menu(&p.data);
             }
             // PingDebugMonitor.onPongReceived.
             C::PongResponse(p) => {
@@ -5897,6 +5906,121 @@ impl Game<'_> {
         (skin, slim)
     }
     /// `drawn_skin` for a face in the player list or spectator menu.
+    /// Resolve a server-synced `minecraft:enchantment` entry from `RegistryData`
+    /// and `UpdateTags` (`#minecraft:curse`), returning `(display_text, is_curse)`.
+    pub(super) fn synced_enchantment_full_name(&self, id: &str, level: u32) -> Option<(String, bool)> {
+        use horizon_world::nbt::{JavaString, Tag};
+        fn nbt_text_color_code(color: &str) -> Option<char> {
+            Some(match color {
+                "black" => '0',
+                "dark_blue" => '1',
+                "dark_green" => '2',
+                "dark_aqua" => '3',
+                "dark_red" => '4',
+                "dark_purple" => '5',
+                "gold" => '6',
+                "gray" => '7',
+                "dark_gray" => '8',
+                "blue" => '9',
+                "green" => 'a',
+                "aqua" => 'b',
+                "red" => 'c',
+                "light_purple" => 'd',
+                "yellow" => 'e',
+                "white" => 'f',
+                _ => return None,
+            })
+        }
+        fn flatten_nbt_text(tag: &Tag, out: &mut String, inherited_color: bool) {
+            match tag {
+                Tag::String(s) => out.push_str(&s.to_string_lossy()),
+                Tag::Compound(map) => {
+                    let mut wrote_color = inherited_color;
+                    if let Some(Tag::String(c)) = map.get(&JavaString::from("color")) {
+                        let cs = c.to_string_lossy();
+                        if let Some(code) = nbt_text_color_code(&cs) {
+                            out.push('§');
+                            out.push(code);
+                            wrote_color = true;
+                        }
+                    }
+                    if let Some(Tag::String(t)) = map.get(&JavaString::from("text")) {
+                        out.push_str(&t.to_string_lossy());
+                    } else if let Some(Tag::String(k)) = map.get(&JavaString::from("translate")) {
+                        let key = k.to_string_lossy();
+                        let fallback = map
+                            .get(&JavaString::from("fallback"))
+                            .and_then(|v| match v {
+                                Tag::String(f) => Some(f.to_string_lossy()),
+                                _ => None,
+                            });
+                        let lang = horizon_client::lang::current();
+                        let text = lang
+                            .as_deref()
+                            .and_then(|l| l.get(&key).map(str::to_owned))
+                            .or(fallback)
+                            .unwrap_or(key);
+                        out.push_str(&text);
+                    }
+                    if let Some(Tag::List(extra)) = map.get(&JavaString::from("extra")) {
+                        for child in extra {
+                            flatten_nbt_text(child, out, wrote_color);
+                        }
+                    }
+                }
+                Tag::List(list) => {
+                    for child in list {
+                        flatten_nbt_text(child, out, inherited_color);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let r = self.remote.as_ref()?;
+        let reg_id = r.registries.id("minecraft:enchantment", id)?;
+        let Tag::Compound(map) = r.registries.data("minecraft:enchantment", reg_id)? else {
+            return None;
+        };
+        let desc = map.get(&JavaString::from("description"))?;
+        let mut name = String::new();
+        flatten_nbt_text(desc, &mut name, false);
+        if name.is_empty() {
+            return None;
+        }
+        let max_level = match map.get(&JavaString::from("max_level")) {
+            Some(Tag::Int(v)) => (*v).max(1) as u32,
+            Some(Tag::Short(v)) => (*v).max(1) as u32,
+            Some(Tag::Byte(v)) => (*v).max(1) as u32,
+            Some(Tag::Long(v)) => (*v).max(1) as u32,
+            _ => 1,
+        };
+        if level != 1 || max_level != 1 {
+            name.push(' ');
+            let key = format!("enchantment.level.{level}");
+            let lang = horizon_client::lang::current();
+            let suffix = lang
+                .as_deref()
+                .and_then(|l| l.get(&key).map(str::to_owned))
+                .unwrap_or_else(|| horizon_client::enchant::level_name(level));
+            name.push_str(&suffix);
+        }
+        let is_curse = r.registries.enchantment_in_tag("minecraft:curse", id);
+        Some((name, is_curse))
+    }
+    pub(super) fn resolve_server_menu_skin(&mut self, name: &str) -> (String, bool) {
+        let found = self.remote.as_ref().and_then(|r| {
+            r.tab_players
+                .iter()
+                .find(|(_, p)| p.name.eq_ignore_ascii_case(name))
+                .map(|(uuid, p)| (*uuid, p.skin.clone(), p.show_hat))
+        });
+        if let Some((uuid, skin, show_hat)) = found {
+            (self.face_skin(uuid, &skin), show_hat)
+        } else {
+            ("entity/player/wide/steve".to_owned(), true)
+        }
+    }
     pub(super) fn face_skin(&mut self, uuid: u128, skin: &str) -> String {
         self.drawn_skin(uuid, (skin.to_owned(), false)).0
     }

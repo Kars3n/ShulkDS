@@ -154,6 +154,16 @@ fn classify(name: &str, prop: &dyn Fn(&str) -> Option<String>) -> Animate {
         "end_rod" => Animate::EndRod(facing()),
         "spore_blossom" => Animate::SporeBlossom,
         "crying_obsidian" => Animate::CryingObsidian,
+        _ if name.ends_with("weeping_obsidian") || name.ends_with("crying_obsidian") => {
+            Animate::CryingObsidian
+        }
+        _ if name.ends_with(":geyser") => Animate::Fire { soul: false },
+        _ if name.ends_with(":smoker") => Animate::Smoker,
+        _ if name.contains("fire_bowl") && prop("fire").as_deref() == Some("true") => {
+            Animate::Fire {
+                soul: name.contains("soul"),
+            }
+        }
         "mycelium" => Animate::Mycelium,
         "brewing_stand" => Animate::BrewingStand,
         "ender_chest" => Animate::EnderChest,
@@ -812,6 +822,29 @@ fn fluid_animate_tick(
                 volume,
                 pitch,
             );
+        }
+    }
+    // Lavafall splash particles when flowing lava meets a solid floor.
+    let below = [pos[0], pos[1] - 1, pos[2]];
+    let above_state = ctx.facts.get(ctx.state(above));
+    let below_state = ctx.facts.get(ctx.state(below));
+    if above_state.fluid == Fluid::Lava
+        && below_state.fluid == Fluid::None
+        && !ctx.is_air(below)
+    {
+        let random = engine.random();
+        if next_int(random, 20) == 0 {
+            let p = [
+                fx + random.next_double(),
+                fy + 0.1,
+                fz + random.next_double(),
+            ];
+            let kind = match next_int(random, 3) {
+                0 => T::LargeSmoke,
+                1 => T::Smoke,
+                _ => T::Lava,
+            };
+            add(engine, kind, p, [0.0, 0.05, 0.0]);
         }
     }
 }

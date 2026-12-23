@@ -6519,11 +6519,11 @@ impl Game<'_> {
                 || matches!(
                     mob.species(),
                     Species::Allay
-                        | Species::Blaze
                         | Species::MagmaCube
                         | Species::Vex
                         | Species::Wither
                 )
+                || (mob.species() == Species::Blaze && mob.kind.id.starts_with("minecraft:"))
             {
                 packed = (packed & 0xFF) | ((15 * 16) << 8);
             }
@@ -6632,7 +6632,9 @@ impl Game<'_> {
             // HDR output: mobs that are light shine by their kind, as blocks do (entity.wgsl
             // fs_hdr_mark); a tier's window lifts only their bright texels.
             if let Some(tier) = match mob.species() {
-                Species::Blaze => Some(horizon_client::mesher::BRIGHT),
+                Species::Blaze if mob.kind.id.starts_with("minecraft:") => {
+                    Some(horizon_client::mesher::BRIGHT)
+                }
                 Species::MagmaCube | Species::GlowSquid => Some(horizon_client::mesher::LOW),
                 _ => None,
             } {

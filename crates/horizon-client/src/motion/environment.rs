@@ -204,7 +204,7 @@ pub(crate) fn cactus_contact(
             for z in b.min_position().z.floor() as i32..=b.max_position().z.floor() as i32 {
                 if registry
                     .state(world.block(x, y, z))
-                    .is_some_and(|s| s.name == "minecraft:cactus")
+                    .is_some_and(|s| s.name == "minecraft:cactus" || s.name.ends_with("cactus"))
                 {
                     return true;
                 }

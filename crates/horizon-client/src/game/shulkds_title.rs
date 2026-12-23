@@ -36,6 +36,12 @@ const ACCENT_AMBER: u32 = u32::from_le_bytes([242, 178, 74, 255]);
 const ACCENT_SILVER: u32 = u32::from_le_bytes([154, 168, 192, 255]);
 const ACCENT_RED: u32 = u32::from_le_bytes([224, 86, 86, 255]);
 const ACCENT_VIOLET: u32 = u32::from_le_bytes([178, 124, 240, 255]);
+const FEATURED_SERVER_ADDR: &str = "shulk.sensh.in";
+const FEATURED_SERVER_NAME: &str = "ShulkDS Server";
+const BISECT_URL: &str = "https://bisecthosting.com/SHULK";
+const FEATURED_ROW_H: f32 = 44.0;
+const FEATURED_ROW_GAP: f32 = 4.0;
+const BISECT_BANNER_H: f32 = 18.0;
 
 pub(super) struct ShulkdsUpdateView {
     pub version: String,
@@ -72,6 +78,8 @@ enum HitAct {
     CreateDifficulty(usize),
     CreateButton(u8),
     MpRow(usize),
+    MpFeaturedJoin,
+    MpBisectPromo,
     MpButton(u8),
     WarningCheck,
     WarningProceed,
@@ -161,6 +169,21 @@ impl Game<'_> {
         self.shulkds.config.enabled && self.title.is_some()
     }
 
+    #[inline]
+    pub(super) fn shulkds_multiplayer_list_active(&self) -> bool {
+        self.shulkds_title_active()
+            && self.current_title_kind() == Some(BottomTitleKind::MultiplayerList)
+    }
+
+    #[inline]
+    pub(super) fn shulkds_featured_promo_anim_active(&self) -> bool {
+        self.shulkds_title_active()
+            && matches!(
+                self.current_title_kind(),
+                Some(BottomTitleKind::MultiplayerList | BottomTitleKind::Main)
+            )
+    }
+
     /// True when both screens render custom 3DS-inspired dual-screen title UI.
     pub(super) fn shulkds_title_split_mode(&self) -> bool {
         if !self.shulkds_title_active() || matches!(self.screen, Screen::Options | Screen::Win) {
@@ -247,21 +270,10 @@ impl Game<'_> {
                         if count > 0 {
                             let row = screen.selected_row().unwrap_or(0).min(count - 1);
                             screen.set_selected_row(Some(row));
-                            self.shulkds_title.server_scroll = if row == 0 {
-                                0.0
-                            } else {
-                                ((row as f32) * 32.0 - 32.0).max(0.0)
-                            };
-                            self.shulkds_title.focus_idx = 3;
-                            self.shulkds_title.pending_row_focus = Some(row);
-                        } else {
-                            self.shulkds_title.server_scroll = 0.0;
-                            self.shulkds_title.focus_idx = 2;
                         }
-                    } else {
-                        self.shulkds_title.server_scroll = 0.0;
-                        self.shulkds_title.focus_idx = 2;
                     }
+                    self.shulkds_title.server_scroll = 0.0;
+                    self.shulkds_title.focus_idx = 3;
                 }
                 4 => {
                     self.shulkds_title.focus_idx = 1;
@@ -1529,7 +1541,66 @@ impl Game<'_> {
                 let outer_h = (panel_pad * 2.0 + head_h + body_h + foot_h + 6.0).min(h - 14.0);
                 let ox = ((w - outer_w) * 0.5).floor();
                 let oy = ((h - outer_h) * 0.5).floor();
-                self.draw_title_lce_panel(batch, [ox, oy, outer_w, outer_h]);
+                let focused_featured = self
+                    .shulkds_title
+                    .hits
+                    .iter()
+                    .filter(|hi| hi.focusable)
+                    .nth(self.shulkds_title.focus_idx)
+                    .is_some_and(|hi| matches!(hi.act, HitAct::MpFeaturedJoin));
+                let hovered_featured = self.shulkds_title.hits.iter().any(|hi| {
+                    matches!(hi.act, HitAct::MpFeaturedJoin) && self.hit_under_pointer(hi.rect)
+                });
+                let show_featured_top = focused_featured || hovered_featured;
+
+                if show_featured_top {
+                    let t_bg = self.started.elapsed().as_secs_f32();
+                    let p_bg = 0.5 + 0.5 * (t_bg * 2.6).sin();
+                    // Multi-ring soft outward-fading purple pulse glow.
+                    let rings: [(f32, f32, f32); 6] = [
+                        (1.0, 38.0, 42.0),
+                        (2.0, 28.0, 32.0),
+                        (3.5, 19.0, 22.0),
+                        (5.0, 12.0, 14.0),
+                        (6.5, 6.0, 8.0),
+                        (8.0, 3.0, 4.0),
+                    ];
+                    for (pad, base_a, pulse_a) in rings.into_iter().rev() {
+                        let a = (base_a + pulse_a * p_bg).clamp(0.0, 255.0) as u8;
+                        batch.fill(
+                            &self.gui.atlas,
+                            ox - pad,
+                            oy - pad,
+                            outer_w + pad * 2.0,
+                            outer_h + pad * 2.0,
+                            rgba(164, 82, 248, a),
+                        );
+                    }
+                    if self.gui.atlas.sprites.contains_key("legacy/tiles/panel") {
+                        ui::nine_slice(
+                            batch,
+                            &self.gui.atlas,
+                            "legacy/tiles/panel",
+                            ox,
+                            oy,
+                            outer_w,
+                            outer_h,
+                            rgba(164, 118, 224, 255),
+                        );
+                    } else {
+                        batch.fill(&self.gui.atlas, ox, oy, outer_w, outer_h, rgba(28, 12, 48, 255));
+                        batch.fill(
+                            &self.gui.atlas,
+                            ox + 1.0,
+                            oy + 1.0,
+                            outer_w - 2.0,
+                            outer_h - 2.0,
+                            rgba(54, 26, 86, 248),
+                        );
+                    }
+                } else {
+                    self.draw_title_lce_panel(batch, [ox, oy, outer_w, outer_h]);
+                }
 
                 let ix = ox + panel_pad;
                 let hy = oy + panel_pad;
@@ -1546,13 +1617,298 @@ impl Game<'_> {
                     ix + 1.0,
                     hy + 2.0,
                     cs,
-                    panel_title_col,
-                    false,
+                    if show_featured_top { rgba(244, 226, 255, 255) } else { panel_title_col },
+                    show_featured_top,
                 );
 
                 let body_y = hy + head_h + 1.0;
                 let gap = 7.0;
-                if let Some(idx) = sel
+                if show_featured_top {
+                    screen.ensure_ping_icon(FEATURED_SERVER_ADDR);
+                    let ping = screen.ping_for_address(FEATURED_SERVER_ADDR);
+                    let t = self.started.elapsed().as_secs_f32();
+                    let pulse = 0.5 + 0.5 * (t * 2.6).sin();
+
+                    // Pulsing purple outer halo wrapping the whole preview area.
+                    let halo_a = (44.0 + 46.0 * pulse) as u8;
+                    let halo_b = (78.0 + 62.0 * pulse) as u8;
+                    batch.fill(
+                        &self.gui.atlas,
+                        ix - 2.0,
+                        body_y - 2.0,
+                        inner_w + 4.0,
+                        body_h + 4.0,
+                        rgba(156, 76, 240, halo_a),
+                    );
+                    batch.fill(
+                        &self.gui.atlas,
+                        ix - 1.0,
+                        body_y - 1.0,
+                        inner_w + 2.0,
+                        body_h + 2.0,
+                        rgba(206, 134, 255, halo_b),
+                    );
+
+                    let left_w = body_h.clamp(76.0, 114.0);
+                    let right_x = ix + left_w + gap;
+                    let right_w = (inner_w - left_w - gap).max(110.0);
+
+                    // Layered royal-purple gradient card bodies.
+                    let draw_purple_card = |b: &mut HudBatch, a: &horizon_client::hud::HudAtlas, r: [f32; 4]| {
+                        let [cx, cy, cw, ch] = r;
+                        b.fill(a, cx, cy, cw, ch, rgba(28, 10, 48, 255));
+                        let bh = ((ch - 2.0) / 4.0).ceil();
+                        let shades = [
+                            rgba(68, 28, 112, 248),
+                            rgba(54, 22, 90, 248),
+                            rgba(40, 16, 68, 248),
+                            rgba(30, 12, 52, 248),
+                        ];
+                        for (i, col) in shades.iter().enumerate() {
+                            let by0 = cy + 1.0 + i as f32 * bh;
+                            let h0 = ((cy + ch - 1.0) - by0).clamp(0.0, bh);
+                            if h0 > 0.0 {
+                                b.fill(a, cx + 1.0, by0, (cw - 2.0).max(0.0), h0, *col);
+                            }
+                        }
+                        let edge = rgba(198, 132, 255, (180.0 + 60.0 * pulse) as u8);
+                        b.fill(a, cx + 1.0, cy + 1.0, (cw - 2.0).max(0.0), 1.0, edge);
+                    };
+                    draw_purple_card(batch, &self.gui.atlas, [ix, body_y, left_w, body_h]);
+                    draw_purple_card(batch, &self.gui.atlas, [right_x, body_y, right_w, body_h]);
+
+                    // Diagonal sweeping glossy sheen across the right purple card.
+                    let sheen_cycle = (t * 0.42) % 1.0;
+                    let sheen_w = 24.0;
+                    let slant = 20.0;
+                    let sheen_head = (right_x - slant - sheen_w)
+                        + sheen_cycle * (right_w + slant * 2.0 + sheen_w * 2.0);
+                    let step_h: f32 = 2.0;
+                    let mut sy_sh = body_y + 1.0;
+                    let bot_sh = body_y + body_h - 1.0;
+                    while sy_sh < bot_sh {
+                        let sh = step_h.min(bot_sh - sy_sh);
+                        let frac = ((sy_sh - body_y) / body_h.max(1.0)).clamp(0.0, 1.0);
+                        let sx_mid = sheen_head - frac * slant;
+                        let x0 = (sx_mid - sheen_w * 0.5).max(right_x + 1.0);
+                        let x1 = (sx_mid + sheen_w * 0.5).min(right_x + right_w - 1.0);
+                        if x1 > x0 {
+                            batch.fill(&self.gui.atlas, x0, sy_sh, x1 - x0, sh, rgba(232, 198, 255, 22));
+                        }
+                        let cx0 = (sx_mid - 4.0).max(right_x + 1.0);
+                        let cx1 = (sx_mid + 4.0).min(right_x + right_w - 1.0);
+                        if cx1 > cx0 {
+                            batch.fill(&self.gui.atlas, cx0, sy_sh, cx1 - cx0, sh, rgba(255, 240, 255, 32));
+                        }
+                        sy_sh += sh;
+                    }
+
+                    // Rising floating pixel particles inside the preview card.
+                    for i in 0..8usize {
+                        let seed = i as f32 * 0.731;
+                        let px_f = ((seed * 3.17) % 1.0).clamp(0.05, 0.95);
+                        let drift = ((t * 0.16 + seed) % 1.0).clamp(0.0, 1.0);
+                        let sx = (right_x + 6.0 + px_f * (right_w - 12.0)).round();
+                        let sy = (body_y + body_h - 6.0 - drift * (body_h - 12.0)).round();
+                        let fade = (drift * std::f32::consts::PI).sin().clamp(0.0, 1.0);
+                        let alpha = (fade * 140.0) as u8;
+                        let sz = if i % 3 == 0 { 2.0 } else { 1.0 };
+                        batch.fill(
+                            &self.gui.atlas,
+                            sx,
+                            sy,
+                            sz,
+                            sz,
+                            rgba(232, 196, 255, alpha),
+                        );
+                    }
+
+                    // Twinkling lavender sparkles across both preview cards.
+                    let stars: [(f32, f32, f32, f32); 6] = [
+                        (right_x, 0.84, 0.14, 0.3),
+                        (right_x, 0.92, 0.34, 1.5),
+                        (right_x, 0.78, 0.60, 2.8),
+                        (right_x, 0.90, 0.78, 4.1),
+                        (right_x, 0.62, 0.12, 5.2),
+                        (ix, 0.14, 0.12, 2.0),
+                    ];
+                    for (base_x, fx, fy, phase) in stars {
+                        let cw = if base_x == ix { left_w } else { right_w };
+                        let tw = 0.5 + 0.5 * (t * 3.2 + phase).sin();
+                        let alpha = (65.0 + 170.0 * tw) as u8;
+                        let sx = (base_x + cw * fx).round();
+                        let sy = (body_y + body_h * fy).round();
+                        let col = rgba(244, 218, 255, alpha);
+                        batch.fill(&self.gui.atlas, sx - 1.0, sy, 3.0, 1.0, col);
+                        batch.fill(&self.gui.atlas, sx, sy - 1.0, 1.0, 3.0, col);
+                    }
+
+                    let icon_pad = 6.0;
+                    let icon_sz = (left_w - icon_pad * 2.0).min(body_h - icon_pad * 2.0);
+                    let icon_x = (ix + (left_w - icon_sz) * 0.5).round();
+                    let icon_y = (body_y + (body_h - icon_sz) * 0.5).round();
+                    let icon_border = rgba(
+                        (200.0 + 42.0 * pulse) as u8,
+                        (134.0 + 66.0 * pulse) as u8,
+                        255,
+                        255,
+                    );
+                    batch.fill(
+                        &self.gui.atlas,
+                        icon_x - 1.0,
+                        icon_y - 1.0,
+                        icon_sz + 2.0,
+                        icon_sz + 2.0,
+                        icon_border,
+                    );
+                    if self.gui.atlas.sprites.contains_key("shulkds/featured_server_icon") {
+                        batch.sprite_scaled(
+                            &self.gui.atlas,
+                            "shulkds/featured_server_icon",
+                            icon_x,
+                            icon_y,
+                            icon_sz,
+                            icon_sz,
+                            u32::MAX,
+                        );
+                    }
+
+                    let tx = right_x + 9.0;
+                    let tw_avail = (right_w - 18.0).max(60.0);
+
+                    // Glowing FEATURED pill.
+                    let badge = "FEATURED SERVER";
+                    let b_w = HudBatch::text_width(&self.gui.atlas, badge) * 0.64 + 8.0;
+                    let b_y = (body_y + 7.0).round();
+                    batch.fill(&self.gui.atlas, tx, b_y, b_w, 10.0, icon_border);
+                    batch.fill(&self.gui.atlas, tx + 1.0, b_y + 1.0, b_w - 2.0, 8.0, rgba(64, 24, 108, 250));
+                    batch.text_scaled(
+                        &self.gui.atlas,
+                        badge,
+                        tx + 4.0,
+                        b_y + (10.0 - 8.0 * 0.64) * 0.5,
+                        0.64,
+                        rgba(248, 224, 255, 255),
+                        true,
+                    );
+
+                    let (sname, sscale) = self.fit_text_width(FEATURED_SERVER_NAME, tw_avail, 1.2);
+                    batch.text_scaled(
+                        &self.gui.atlas,
+                        &sname,
+                        tx,
+                        (body_y + 21.0).round(),
+                        sscale,
+                        rgba(255, 244, 190, 255),
+                        true,
+                    );
+
+                    let (status_txt, status_col, players_txt, ver_txt, motd_txt) = match &ping {
+                        Some(horizon_client::multiplayer::Ping::Ok {
+                            motd,
+                            players,
+                            ms,
+                            version,
+                            ..
+                        }) => {
+                            let pl = players
+                                .map(|(n, m)| format!("{n}/{m} Players"))
+                                .unwrap_or_else(|| "Online".to_owned());
+                            let raw_motd = motd.plain().replace('\n', " ");
+                            let clean = raw_motd.split_whitespace().collect::<Vec<_>>().join(" ");
+                            (
+                                format!("{ms} ms"),
+                                rgba(96, 232, 128, 255),
+                                pl,
+                                version.clone(),
+                                if clean.is_empty() {
+                                    "Survival · Custom Enchants · Homes".to_owned()
+                                } else {
+                                    clean
+                                },
+                            )
+                        }
+                        Some(horizon_client::multiplayer::Ping::Pinging) | None => (
+                            "Pinging...".to_owned(),
+                            rgba(218, 178, 255, 255),
+                            "Official Server".to_owned(),
+                            "26.3".to_owned(),
+                            "Survival · Custom Enchants · Homes".to_owned(),
+                        ),
+                        _ => (
+                            "Offline".to_owned(),
+                            ACCENT_RED,
+                            "Unavailable".to_owned(),
+                            "".to_owned(),
+                            "Survival · Custom Enchants · Homes".to_owned(),
+                        ),
+                    };
+                    batch.fill(&self.gui.atlas, tx, (body_y + 34.0).round(), tw_avail, 1.0, rgba(186, 118, 255, 220));
+                    let st_y = (body_y + 39.0).round();
+                    batch.fill(&self.gui.atlas, tx, st_y + 1.5, 5.0, 5.0, status_col);
+                    let (st_fit, st_sc) = self.fit_text_width(
+                        &format!("{players_txt}  ·  {status_txt}"),
+                        tw_avail - 9.0,
+                        0.82,
+                    );
+                    batch.text_scaled(
+                        &self.gui.atlas,
+                        &st_fit,
+                        tx + 9.0,
+                        st_y,
+                        st_sc,
+                        TEXT_WHITE,
+                        true,
+                    );
+                    let addr_line = if ver_txt.is_empty() {
+                        FEATURED_SERVER_ADDR.to_owned()
+                    } else {
+                        format!("{FEATURED_SERVER_ADDR}  ({ver_txt})")
+                    };
+                    let (addr_fit, addr_sc) = self.fit_text_width(&addr_line, tw_avail, 0.78);
+                    batch.text_scaled(
+                        &self.gui.atlas,
+                        &addr_fit,
+                        tx,
+                        (body_y + 51.0).round(),
+                        addr_sc,
+                        rgba(222, 182, 255, 255),
+                        true,
+                    );
+                    let (motd_fit, motd_sc) = self.fit_text_width(&motd_txt, tw_avail, 0.74);
+                    batch.text_scaled(
+                        &self.gui.atlas,
+                        &motd_fit,
+                        tx,
+                        (body_y + 63.0).round(),
+                        motd_sc,
+                        rgba(238, 228, 248, 255),
+                        true,
+                    );
+
+                    // Bottom feature chips, cleanly anchored above the card bottom.
+                    let tags = ["Enchants", "Homes", "TPA", "Safe Spawn"];
+                    let mut px_tag = tx;
+                    let py_tag = (body_y + body_h - 16.5).round();
+                    for tag in tags {
+                        let tw = HudBatch::text_width(&self.gui.atlas, tag) * 0.64 + 8.0;
+                        if px_tag + tw > right_x + right_w - 6.0 {
+                            break;
+                        }
+                        batch.fill(&self.gui.atlas, px_tag, py_tag, tw, 11.0, rgba(96, 48, 152, 238));
+                        batch.fill(&self.gui.atlas, px_tag + 1.0, py_tag + 1.0, tw - 2.0, 1.0, rgba(206, 152, 255, 110));
+                        batch.text_scaled(
+                            &self.gui.atlas,
+                            tag,
+                            px_tag + 4.0,
+                            py_tag + (11.0 - 8.0 * 0.64) * 0.5,
+                            0.64,
+                            rgba(248, 232, 255, 255),
+                            true,
+                        );
+                        px_tag += tw + 4.0;
+                    }
+                } else if let Some(idx) = sel
                     && let Some(srv) = summaries.get(idx)
                 {
                     let accent = if srv.is_lan {
@@ -1684,14 +2040,27 @@ impl Game<'_> {
                     );
                 }
                 let hint = "Select a server below, or tap Direct Connection";
-                let (h_fit, hs) = self.fit_text_width(hint, inner_w, 0.82);
+                let bisect_hint = "BisectHosting: 25% off at bisecthosting.com/SHULK";
+                let foot_y = oy + outer_h - panel_pad - 8.0;
+                let (b_fit, bs) = self.fit_text_width(bisect_hint, inner_w * 0.52, 0.78);
+                let bw_txt = HudBatch::text_width(&self.gui.atlas, &b_fit) * bs;
+                let (h_fit, hs) = self.fit_text_width(hint, (inner_w - bw_txt - 10.0).max(60.0), 0.78);
                 batch.text_scaled(
                     &self.gui.atlas,
                     &h_fit,
                     ix + 1.0,
-                    oy + outer_h - panel_pad - 8.0,
+                    foot_y,
                     hs,
                     panel_hint_col,
+                    false,
+                );
+                batch.text_scaled(
+                    &self.gui.atlas,
+                    &b_fit,
+                    ix + inner_w - bw_txt - 1.0,
+                    foot_y,
+                    bs,
+                    rgba(56, 178, 198, 255),
                     false,
                 );
             }
@@ -1945,6 +2314,9 @@ impl Game<'_> {
             allows_mp,
             HitAct::MainMultiplayer,
         );
+        if allows_mp {
+            self.draw_new_server_callout(batch, [ix + col_w + gap, cards_y, col2_w, row1_h]);
+        }
         self.draw_hero_menu_tile(
             batch,
             bx,
@@ -2029,6 +2401,89 @@ impl Game<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// Pulsing royal-purple speech bubble callout above the Multiplayer tile
+    /// on the Main Menu, matching the featured `shulk.sensh.in` card theme.
+    fn draw_new_server_callout(&self, batch: &mut HudBatch, [tx, ty, tw, _th]: [f32; 4]) {
+        let a = &self.gui.atlas;
+        let t = self.started.elapsed().as_secs_f32();
+        let pulse = 0.5 + 0.5 * (t * 3.0).sin();
+        let bob = (t * 2.6).sin() * 1.4;
+
+        let label = "NEW SHULK OFFICIAL SERVER!";
+        let max_inner = (tw - 8.0).max(60.0);
+        let (lbl_fit, sc) = self.fit_text_width(label, max_inner, 0.72);
+        let ltw = HudBatch::text_width(a, &lbl_fit) * sc;
+        let bw = (ltw + 14.0).min(tw).max(76.0);
+        let bh = 16.0;
+        let bx = (tx + (tw - bw) * 0.5).round();
+        let by = (ty - bh - 9.0 + bob).round();
+
+        // Pulsing purple outer halo.
+        let halo_outer = (28.0 + 48.0 * pulse) as u8;
+        let halo_inner = (64.0 + 68.0 * pulse) as u8;
+        batch.fill(a, bx - 2.0, by - 2.0, bw + 4.0, bh + 4.0, rgba(156, 76, 240, halo_outer));
+        batch.fill(a, bx - 1.0, by - 1.0, bw + 2.0, bh + 2.0, rgba(212, 136, 255, halo_inner));
+
+        // Glowing lavender border + layered royal-purple gradient body.
+        let border_col = rgba(
+            (204.0 + 38.0 * pulse) as u8,
+            (138.0 + 62.0 * pulse) as u8,
+            255,
+            255,
+        );
+        batch.fill(a, bx, by, bw, bh, border_col);
+        let half = (bh - 2.0) * 0.5;
+        batch.fill(a, bx + 1.0, by + 1.0, bw - 2.0, half, rgba(78, 30, 128, 252));
+        batch.fill(
+            a,
+            bx + 1.0,
+            by + 1.0 + half,
+            bw - 2.0,
+            (bh - 2.0 - half).max(0.0),
+            rgba(46, 16, 80, 252),
+        );
+        batch.fill(a, bx + 1.0, by + 1.0, bw - 2.0, 1.0, rgba(242, 212, 255, 190));
+
+        // Pixel-stepped downward pointer triangle aimed at Multiplayer tile.
+        let tip_x = (tx + tw * 0.5).round();
+        batch.fill(a, tip_x - 4.0, by + bh - 1.0, 8.0, 1.0, rgba(46, 16, 80, 252));
+        batch.fill(a, tip_x - 4.0, by + bh, 8.0, 1.0, border_col);
+        batch.fill(a, tip_x - 3.0, by + bh, 6.0, 1.0, rgba(46, 16, 80, 252));
+        batch.fill(a, tip_x - 3.0, by + bh + 1.0, 6.0, 1.0, border_col);
+        batch.fill(a, tip_x - 2.0, by + bh + 1.0, 4.0, 1.0, rgba(46, 16, 80, 252));
+        batch.fill(a, tip_x - 2.0, by + bh + 2.0, 4.0, 1.0, border_col);
+        batch.fill(a, tip_x - 1.0, by + bh + 2.0, 2.0, 1.0, rgba(46, 16, 80, 252));
+        batch.fill(a, tip_x - 1.0, by + bh + 3.0, 2.0, 1.0, border_col);
+
+        // Two subtle twinkling lavender cross-sparkles on the edges.
+        for (ox, oy, phase) in [(4.0, 4.0, 0.4), (bw - 5.0, bh - 5.0, 2.6)] {
+            let twk = 0.5 + 0.5 * (t * 3.8 + phase).sin();
+            let alpha = (70.0 + 175.0 * twk) as u8;
+            let sx = (bx + ox).round();
+            let sy = (by + oy).round();
+            let col = rgba(244, 218, 255, alpha);
+            batch.fill(a, sx - 1.0, sy, 3.0, 1.0, col);
+            batch.fill(a, sx, sy - 1.0, 1.0, 3.0, col);
+        }
+
+        // Pulsing crisp white-to-warm-gold text.
+        let txt_col = rgba(
+            255,
+            (242.0 + 13.0 * pulse) as u8,
+            (255.0 - 65.0 * pulse) as u8,
+            255,
+        );
+        batch.text_scaled(
+            a,
+            &lbl_fit,
+            bx + (bw - ltw) * 0.5,
+            by + (bh - 8.0 * sc) * 0.5 + 0.5,
+            sc,
+            txt_col,
+            true,
+        );
+    }
+
     fn draw_hero_menu_tile(
         &mut self,
         batch: &mut HudBatch,
@@ -3110,8 +3565,10 @@ impl Game<'_> {
 
         let dock_h = 19.0;
         let dock_y = oy + oh - dock_h - panel_pad;
+        let promo_h = BISECT_BANNER_H;
+        let promo_y = dock_y - 4.0 - promo_h;
         let recess_y = hdr_y + hdr_h + 5.0;
-        let recess_h = (dock_y - 5.0 - recess_y).max(40.0);
+        let recess_h = (promo_y - 4.0 - recess_y).max(40.0);
         self.draw_title_lce_recess(batch, [ix, recess_y, iw, recess_h]);
 
         let list_x = ix + recess_pad;
@@ -3134,34 +3591,50 @@ impl Game<'_> {
         let row_h = 28.0;
         let row_gap = 3.0;
         let row_step = row_h + row_gap;
-        let content_h = if summaries.is_empty() {
-            0.0
+        let featured_block_h = FEATURED_ROW_H + FEATURED_ROW_GAP;
+        let rows_h = if summaries.is_empty() {
+            32.0
         } else {
             (summaries.len() as f32 * row_step - row_gap).max(0.0)
         };
+        let content_h = featured_block_h + rows_h;
         let max_scroll = (content_h - list_h).max(0.0);
         self.shulkds_title.max_scroll = max_scroll;
         self.shulkds_title.server_scroll = self.shulkds_title.server_scroll.clamp(0.0, max_scroll);
         self.shulkds_title.scroll_rect = Some([ix - bx, recess_y - by, iw, recess_h]);
 
         let clip_start = batch.vertices.len();
-        if summaries.is_empty() {
-            self.draw_stone_panel(batch, [list_x, list_y, list_w, 38.0]);
-            let msg = "No servers — tap + Add or Direct";
-            let (mf, ms) = self.fit_text_width(msg, list_w - 10.0, 0.85);
-            let mw = HudBatch::text_width(&self.gui.atlas, &mf) * ms;
-            batch.text_scaled(
-                &self.gui.atlas,
-                &mf,
-                list_x + (list_w - mw) * 0.5,
-                list_y + 15.0,
-                ms,
-                TEXT_MUTED,
-                true,
+        let fy = list_y - self.shulkds_title.server_scroll;
+        if fy + FEATURED_ROW_H > list_y && fy < list_y + list_h {
+            self.draw_featured_server_card(
+                batch,
+                bx,
+                by,
+                [list_x, fy, list_w, FEATURED_ROW_H],
+                list_y,
+                list_h,
             );
+        }
+        let rows_y = list_y + featured_block_h - self.shulkds_title.server_scroll;
+        if summaries.is_empty() {
+            if rows_y + 32.0 > list_y && rows_y < list_y + list_h {
+                self.draw_stone_panel(batch, [list_x, rows_y, list_w, 32.0]);
+                let msg = "No saved servers yet - tap + Add or Direct";
+                let (mf, ms) = self.fit_text_width(msg, list_w - 10.0, 0.80);
+                let mw = HudBatch::text_width(&self.gui.atlas, &mf) * ms;
+                batch.text_scaled(
+                    &self.gui.atlas,
+                    &mf,
+                    list_x + (list_w - mw) * 0.5,
+                    rows_y + 12.0,
+                    ms,
+                    TEXT_MUTED,
+                    true,
+                );
+            }
         } else {
             for (i, srv) in summaries.iter().enumerate() {
-                let ry = list_y + i as f32 * row_step - self.shulkds_title.server_scroll;
+                let ry = rows_y + i as f32 * row_step;
                 if ry + row_h <= list_y || ry >= list_y + list_h {
                     continue;
                 }
@@ -3264,6 +3737,8 @@ impl Game<'_> {
             max_scroll,
         );
 
+        self.draw_bisect_promo_banner(batch, bx, by, [ix, promo_y, iw, promo_h]);
+
         // Pinned Dock inside outer panel: [Join Server] [Direct] [Edit] [Del]
         let has_sel = sel.is_some();
         let saved_sel = sel.is_some_and(|i| i < saved_count);
@@ -3323,6 +3798,462 @@ impl Game<'_> {
             saved_sel,
             false,
             HitAct::MpButton(44),
+        );
+    }
+
+    fn draw_featured_server_card(
+        &mut self,
+        batch: &mut HudBatch,
+        bx: f32,
+        by: f32,
+        rect: [f32; 4],
+        list_y: f32,
+        list_h: f32,
+    ) {
+        let [x, y, w, h] = rect;
+        let focus_ord = self
+            .shulkds_title
+            .hits
+            .iter()
+            .filter(|hi| hi.focusable)
+            .count();
+        let focused = self.shulkds_title.focus_idx == focus_ord;
+        let hit_rect = Self::clipped_list_hit_rect(rect, bx, by, list_y, list_h);
+        self.shulkds_title.hits.push(HitItem {
+            rect: hit_rect,
+            act: HitAct::MpFeaturedJoin,
+            enabled: true,
+            focusable: true,
+        });
+        let hovered = self.hit_under_pointer([x - bx, y - by, w, h]);
+        let pressed = hovered && self.shulkds_title.pointer_down;
+        let active = focused || hovered;
+
+        let t = self.started.elapsed().as_secs_f32();
+        let pulse = 0.5 + 0.5 * (t * 2.6).sin();
+        let a = &self.gui.atlas;
+
+        // Soft pulsing purple outer glow halo.
+        let glow_outer = (26.0 + 30.0 * pulse + if active { 28.0 } else { 0.0 }) as u8;
+        let glow_inner = (52.0 + 48.0 * pulse + if active { 40.0 } else { 0.0 }) as u8;
+        batch.fill(
+            a,
+            x - 2.0,
+            y - 2.0,
+            w + 4.0,
+            h + 4.0,
+            rgba(156, 76, 240, glow_outer),
+        );
+        batch.fill(
+            a,
+            x - 1.0,
+            y - 1.0,
+            w + 2.0,
+            h + 2.0,
+            rgba(198, 120, 255, glow_inner),
+        );
+
+        // Deep royal/shulker purple layered card body.
+        let dark_border = rgba(26, 8, 44, 255);
+        batch.fill(a, x, y, w, h, dark_border);
+        let ix = x + 1.0;
+        let iy = y + 1.0;
+        let iw = (w - 2.0).max(0.0);
+        let ih = (h - 2.0).max(0.0);
+        let band_h = (ih / 4.0).ceil();
+        let bands = if pressed {
+            [
+                rgba(52, 22, 86, 250),
+                rgba(42, 16, 72, 250),
+                rgba(32, 12, 56, 250),
+                rgba(24, 9, 44, 252),
+            ]
+        } else if active {
+            [
+                rgba(98, 44, 152, 248),
+                rgba(76, 32, 124, 248),
+                rgba(56, 22, 96, 250),
+                rgba(40, 14, 72, 252),
+            ]
+        } else {
+            [
+                rgba(74, 32, 120, 246),
+                rgba(56, 22, 94, 246),
+                rgba(40, 15, 70, 248),
+                rgba(28, 10, 52, 250),
+            ]
+        };
+        for (idx, col) in bands.iter().enumerate() {
+            let by_band = iy + idx as f32 * band_h;
+            let bh_band = (iy + ih - by_band).clamp(0.0, band_h);
+            if bh_band > 0.0 {
+                batch.fill(a, ix, by_band, iw, bh_band, *col);
+            }
+        }
+
+        // Subtle sweeping diagonal glossy slash across the card.
+        let sweep_phase = (t * 0.30).rem_euclid(1.45) - 0.22;
+        let slant = 16.0;
+        let slash_base_x = ix + sweep_phase * (iw + slant) - slant * 0.5;
+        let outer_w = 22.0;
+        let core_w = 8.0;
+        let step_h = 2.0;
+        let mut sy = iy;
+        while sy < iy + ih {
+            let sh = (iy + ih - sy).min(step_h);
+            let frac = (sy - iy) / ih.max(1.0);
+            let row_x = slash_base_x + (1.0 - frac) * slant;
+            let sx0 = row_x.max(ix);
+            let sx1 = (row_x + outer_w).min(ix + iw);
+            if sx1 > sx0 {
+                batch.fill(a, sx0, sy, sx1 - sx0, sh, rgba(226, 178, 255, 18));
+            }
+            let cx0 = (row_x + (outer_w - core_w) * 0.5).max(ix);
+            let cx1 = (row_x + (outer_w + core_w) * 0.5).min(ix + iw);
+            if cx1 > cx0 {
+                batch.fill(a, cx0, sy, cx1 - cx0, sh, rgba(245, 224, 255, 24));
+            }
+            sy += step_h;
+        }
+
+        // Floating purple portal/end-rod pixel particles drifting upward inside the card.
+        const PARTICLE_COUNT: usize = 14;
+        for i in 0..PARTICLE_COUNT {
+            let seed = i as f32;
+            let speed = 0.22 + ((i * 37) % 19) as f32 * 0.015;
+            let prog = (t * speed + seed * 0.293).rem_euclid(1.0);
+            let px_frac = ((i * 73 + 17) % 97) as f32 / 97.0;
+            let drift = (t * 0.9 + seed * 1.7).sin() * 4.5;
+            let px = ix + 4.0 + px_frac * (iw - 8.0).max(1.0) + drift;
+            let py = iy + ih - 2.0 - prog * (ih - 4.0).max(1.0);
+            let fade = (prog * std::f32::consts::PI).sin().max(0.0);
+            let twinkle = 0.65 + 0.35 * (t * (3.2 + (i % 5) as f32 * 0.7) + seed * 2.3).sin();
+            let alpha = (fade * twinkle * 225.0).clamp(0.0, 255.0) as u8;
+            if alpha < 22 || px < ix + 1.0 || px > ix + iw - 2.0 {
+                continue;
+            }
+            let p_col = match i % 3 {
+                0 => rgba(255, 232, 255, alpha),
+                1 => rgba(210, 134, 255, alpha),
+                _ => rgba(168, 92, 255, alpha),
+            };
+            let sz = if i % 4 == 0 && fade > 0.55 { 2.0 } else { 1.0 };
+            let px_f = px.floor();
+            let py_f = py.floor();
+            batch.fill(a, px_f, py_f, sz, sz, p_col);
+            if sz >= 2.0 && fade > 0.75 {
+                let glint = (alpha as f32 * 0.45) as u8;
+                let g_col = rgba(255, 240, 255, glint);
+                batch.fill(a, px_f - 1.0, py_f, 1.0, 1.0, g_col);
+                batch.fill(a, px_f + 2.0, py_f, 1.0, 1.0, g_col);
+                batch.fill(a, px_f, py_f - 1.0, 1.0, 1.0, g_col);
+                batch.fill(a, px_f, py_f + 2.0, 1.0, 1.0, g_col);
+            }
+        }
+
+        // Crisp glowing purple border & inner top bevel.
+        let edge_col = if active {
+            rgba(238, 200, 255, 255)
+        } else {
+            let r = (164.0 + 46.0 * pulse) as u8;
+            let g = (88.0 + 40.0 * pulse) as u8;
+            let b = (232.0 + 23.0 * pulse) as u8;
+            rgba(r, g, b, 255)
+        };
+        batch.fill(a, x, y, w, 1.0, edge_col);
+        batch.fill(a, x, y + h - 1.0, w, 1.0, edge_col);
+        batch.fill(a, x, y, 1.0, h, edge_col);
+        batch.fill(a, x + w - 1.0, y, 1.0, h, edge_col);
+        batch.fill(a, ix, iy, iw, 1.0, rgba(235, 198, 255, 110));
+        // Corner sparkle pixels.
+        let corner_col = rgba(255, 232, 255, (180.0 + 75.0 * pulse) as u8);
+        batch.fill(a, x, y, 2.0, 1.0, corner_col);
+        batch.fill(a, x, y, 1.0, 2.0, corner_col);
+        batch.fill(a, x + w - 2.0, y, 2.0, 1.0, corner_col);
+        batch.fill(a, x + w - 1.0, y, 1.0, 2.0, corner_col);
+
+        // Left framed Shulk featured icon (`shulkds/featured_server_icon`, instant with no flicker).
+        let icon_box = 30.0;
+        let icon_x = x + 7.0;
+        let icon_y = y + (h - icon_box) * 0.5 + if pressed { 1.0 } else { 0.0 };
+        batch.fill(a, icon_x - 1.0, icon_y - 1.0, icon_box + 2.0, icon_box + 2.0, edge_col);
+        batch.fill(a, icon_x, icon_y, icon_box, icon_box, rgba(28, 10, 48, 255));
+        let featured_ping = if let Some(title) = self.title.as_ref()
+            && let Mode::Multiplayer(screen) = &title.mode
+        {
+            screen.ensure_ping_icon(FEATURED_SERVER_ADDR);
+            screen.ping_for_address(FEATURED_SERVER_ADDR)
+        } else {
+            None
+        };
+        if a.sprites.contains_key("shulkds/featured_server_icon") {
+            batch.sprite_scaled(
+                a,
+                "shulkds/featured_server_icon",
+                icon_x,
+                icon_y,
+                icon_box,
+                icon_box,
+                u32::MAX,
+            );
+        } else {
+            let icon_sprite = ["item/shulker_shell", "item/amethyst_shard", "item/ender_eye"]
+                .into_iter()
+                .find(|s| a.sprites.contains_key(*s));
+            if let Some(sp) = icon_sprite {
+                batch.sprite_scaled(
+                    a,
+                    sp,
+                    icon_x + 3.0,
+                    icon_y + 3.0,
+                    icon_box - 6.0,
+                    icon_box - 6.0,
+                    u32::MAX,
+                );
+            }
+        }
+
+        // Subtle twinkling lavender cross-sparkles matching the starry icon.
+        let sparkles: [(f32, f32, f32); 4] = [
+            (0.24, 0.22, 0.0),
+            (0.56, 0.16, 1.7),
+            (0.72, 0.78, 3.1),
+            (0.42, 0.84, 4.4),
+        ];
+        for (fx, fy, phase) in sparkles {
+            let tw = 0.5 + 0.5 * (t * 3.1 + phase).sin();
+            let alpha = (60.0 + 150.0 * tw) as u8;
+            let sx = (x + w * fx).round();
+            let sy = (y + h * fy).round();
+            let col = rgba(238, 206, 255, alpha);
+            batch.fill(a, sx - 1.0, sy, 3.0, 1.0, col);
+            batch.fill(a, sx, sy - 1.0, 1.0, 3.0, col);
+        }
+
+        // Right direct-join pill button.
+        let join_w = 42.0;
+        let join_h = 18.0;
+        let join_x = x + w - join_w - 7.0;
+        let join_y = y + (h - join_h) * 0.5 + if pressed { 1.0 } else { 0.0 };
+        let j_bg = if active {
+            rgba(182, 102, 255, 255)
+        } else {
+            rgba(136, 62, 212, 255)
+        };
+        let j_bd = rgba(242, 212, 255, 255);
+        batch.fill(a, join_x, join_y, join_w, join_h, j_bd);
+        batch.fill(a, join_x + 1.0, join_y + 1.0, join_w - 2.0, join_h - 2.0, j_bg);
+        batch.fill(
+            a,
+            join_x + 1.0,
+            join_y + 1.0,
+            join_w - 2.0,
+            1.0,
+            rgba(255, 232, 255, 160),
+        );
+        let j_lbl = "JOIN >";
+        let jtw = HudBatch::text_width(a, j_lbl) * 0.78;
+        batch.text_scaled(
+            a,
+            j_lbl,
+            join_x + (join_w - jtw) * 0.5,
+            join_y + (join_h - 8.0 * 0.78) * 0.5,
+            0.78,
+            TEXT_WHITE,
+            true,
+        );
+
+        // Center title, badge, and server address.
+        let tx = icon_x + icon_box + 8.0;
+        let avail = (join_x - 6.0 - tx).max(40.0);
+        let press_off = if pressed { 1.0 } else { 0.0 };
+
+        let badge = "FEATURED";
+        let bw = HudBatch::text_width(a, badge) * 0.62 + 6.0;
+        let badge_y = y + 6.0 + press_off;
+        batch.fill(a, tx, badge_y, bw, 9.0, rgba(196, 118, 255, 235));
+        batch.fill(a, tx + 1.0, badge_y + 1.0, bw - 2.0, 7.0, rgba(64, 24, 108, 245));
+        batch.text_scaled(
+            a,
+            badge,
+            tx + 3.0,
+            badge_y + 2.0,
+            0.62,
+            rgba(244, 212, 255, 255),
+            true,
+        );
+
+        let (dot_col, status_chip, subline) = match &featured_ping {
+            Some(horizon_client::multiplayer::Ping::Ok {
+                motd,
+                players,
+                ms,
+                ..
+            }) => {
+                let chip = match players {
+                    Some((n, m)) => format!("{n}/{m} · {ms}ms"),
+                    None => format!("{ms}ms"),
+                };
+                let raw = motd.plain().replace('\n', " ");
+                let clean = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+                let sub = if clean.is_empty() {
+                    "Survival · Custom Enchants · Homes".to_owned()
+                } else {
+                    clean
+                };
+                (rgba(96, 232, 128, 255), chip, sub)
+            }
+            Some(horizon_client::multiplayer::Ping::Pinging) | None => (
+                rgba(216, 172, 255, 255),
+                "Connecting...".to_owned(),
+                "Survival · Custom Enchants · Homes".to_owned(),
+            ),
+            _ => (
+                rgba(232, 96, 96, 255),
+                "Offline".to_owned(),
+                FEATURED_SERVER_ADDR.to_owned(),
+            ),
+        };
+        let chip_x = tx + bw + 5.0;
+        let chip_avail = (join_x - 6.0 - chip_x).max(20.0);
+        batch.fill(a, chip_x, badge_y + 2.5, 4.0, 4.0, dot_col);
+        let (chip_fit, chip_sc) = self.fit_text_width(&status_chip, chip_avail - 7.0, 0.65);
+        batch.text_scaled(
+            a,
+            &chip_fit,
+            chip_x + 6.5,
+            badge_y + 1.8,
+            chip_sc,
+            rgba(238, 228, 255, 255),
+            true,
+        );
+
+        let (name_fit, ns) = self.fit_text_width(FEATURED_SERVER_NAME, avail, 1.05);
+        batch.text_scaled(
+            a,
+            &name_fit,
+            tx,
+            y + 18.0 + press_off,
+            ns,
+            if active {
+                rgba(255, 244, 180, 255)
+            } else {
+                TEXT_WHITE
+            },
+            true,
+        );
+
+        let (addr_fit, as_s) = self.fit_text_width(&subline, avail, 0.72);
+        batch.text_scaled(
+            a,
+            &addr_fit,
+            tx,
+            y + 30.5 + press_off,
+            as_s,
+            rgba(222, 192, 255, 255),
+            true,
+        );
+    }
+
+    fn draw_bisect_promo_banner(
+        &mut self,
+        batch: &mut HudBatch,
+        bx: f32,
+        by: f32,
+        rect: [f32; 4],
+    ) {
+        let [x, y, w, h] = rect;
+        let focus_ord = self
+            .shulkds_title
+            .hits
+            .iter()
+            .filter(|hi| hi.focusable)
+            .count();
+        let focused = self.shulkds_title.focus_idx == focus_ord;
+        self.shulkds_title.hits.push(HitItem {
+            rect: [x - bx, y - by, w, h],
+            act: HitAct::MpBisectPromo,
+            enabled: true,
+            focusable: true,
+        });
+        let hovered = self.hit_under_pointer([x - bx, y - by, w, h]);
+        let pressed = hovered && self.shulkds_title.pointer_down;
+        let active = focused || hovered;
+
+        let a = &self.gui.atlas;
+        let border = if active {
+            rgba(128, 242, 255, 255)
+        } else {
+            rgba(46, 198, 218, 225)
+        };
+        let bg = if pressed {
+            rgba(12, 34, 42, 250)
+        } else if active {
+            rgba(22, 56, 68, 248)
+        } else {
+            rgba(14, 38, 48, 245)
+        };
+        batch.fill(a, x, y, w, h, border);
+        batch.fill(a, x + 1.0, y + 1.0, (w - 2.0).max(0.0), (h - 2.0).max(0.0), bg);
+        batch.fill(
+            a,
+            x + 1.0,
+            y + 1.0,
+            (w - 2.0).max(0.0),
+            1.0,
+            rgba(112, 232, 245, 90),
+        );
+
+        let press_off = if pressed { 1.0 } else { 0.0 };
+        // Compact BisectHosting cyan diamond badge.
+        let icon_x = x + 5.0;
+        let icon_y = y + (h - 10.0) * 0.5 + press_off;
+        batch.fill(a, icon_x, icon_y, 10.0, 10.0, rgba(36, 208, 224, 255));
+        batch.fill(a, icon_x + 2.0, icon_y + 2.0, 6.0, 6.0, rgba(14, 38, 48, 255));
+        batch.fill(a, icon_x + 4.0, icon_y + 4.0, 2.0, 2.0, rgba(140, 248, 255, 255));
+
+        // Right code pill.
+        let pill_txt = "CODE: SHULK >";
+        let pill_s = 0.68;
+        let pill_w = HudBatch::text_width(a, pill_txt) * pill_s + 8.0;
+        let pill_h = h - 6.0;
+        let pill_x = x + w - pill_w - 4.0;
+        let pill_y = y + 3.0 + press_off;
+        batch.fill(a, pill_x, pill_y, pill_w, pill_h, rgba(64, 218, 236, 245));
+        batch.fill(
+            a,
+            pill_x + 1.0,
+            pill_y + 1.0,
+            pill_w - 2.0,
+            pill_h - 2.0,
+            rgba(16, 62, 78, 255),
+        );
+        batch.text_scaled(
+            a,
+            pill_txt,
+            pill_x + 4.0,
+            pill_y + (pill_h - 8.0 * pill_s) * 0.5,
+            pill_s,
+            rgba(220, 252, 255, 255),
+            true,
+        );
+
+        let tx = icon_x + 14.0;
+        let avail = (pill_x - 5.0 - tx).max(40.0);
+        let promo = "BisectHosting: 25% off your own server!";
+        let (p_fit, ps) = self.fit_text_width(promo, avail, 0.76);
+        batch.text_scaled(
+            a,
+            &p_fit,
+            tx,
+            y + (h - 8.0 * ps) * 0.5 + press_off,
+            ps,
+            if active {
+                rgba(255, 248, 196, 255)
+            } else {
+                rgba(232, 248, 252, 255)
+            },
+            true,
         );
     }
 
@@ -3861,6 +4792,15 @@ impl Game<'_> {
                     }
                 }
             }
+            HitAct::MpFeaturedJoin => {
+                self.shulkds_title.pending_action = Some(Action::Connect {
+                    address: FEATURED_SERVER_ADDR.to_owned(),
+                    lan: false,
+                });
+            }
+            HitAct::MpBisectPromo => {
+                super::packs::open_uri(BISECT_URL);
+            }
             HitAct::MpRow(idx) => {
                 let mut should_join = false;
                 if let Some(title) = self.title.as_mut()
@@ -4227,6 +5167,28 @@ impl Game<'_> {
                                 return Ok(true);
                             }
                         }
+                        HitAct::MpFeaturedJoin if kind == BottomTitleKind::MultiplayerList => {
+                            let total = self.title.as_ref().map_or(0, |t| match &t.mode {
+                                Mode::Multiplayer(screen) => screen.list_summaries().len(),
+                                _ => 0,
+                            });
+                            if button == Button::DPadDown && total > 0 {
+                                if let Some(title) = self.title.as_mut()
+                                    && let Mode::Multiplayer(screen) = &mut title.mode
+                                {
+                                    screen.set_selected_row(Some(0));
+                                }
+                                let featured_block_h = FEATURED_ROW_H + FEATURED_ROW_GAP;
+                                let row_bot = featured_block_h + 28.0;
+                                if row_bot > self.shulkds_title.server_scroll + list_h {
+                                    self.shulkds_title.server_scroll =
+                                        (row_bot - list_h).clamp(0.0, max_scroll);
+                                }
+                                self.shulkds_title.pending_row_focus = Some(0);
+                                self.audio.play_ui_focus();
+                                return Ok(true);
+                            }
+                        }
                         HitAct::MpRow(idx) if kind == BottomTitleKind::MultiplayerList => {
                             let total = self.title.as_ref().map_or(0, |t| match &t.mode {
                                 Mode::Multiplayer(screen) => screen.list_summaries().len(),
@@ -4245,7 +5207,8 @@ impl Game<'_> {
                                 {
                                     screen.set_selected_row(Some(next_idx));
                                 }
-                                let row_top = next_idx as f32 * 32.0;
+                                let featured_block_h = FEATURED_ROW_H + FEATURED_ROW_GAP;
+                                let row_top = featured_block_h + next_idx as f32 * 31.0;
                                 let row_bot = row_top + 28.0;
                                 if row_bot > self.shulkds_title.server_scroll + list_h {
                                     self.shulkds_title.server_scroll =
@@ -4257,6 +5220,8 @@ impl Game<'_> {
                                 self.shulkds_title.pending_row_focus = Some(next_idx);
                                 self.audio.play_ui_focus();
                                 return Ok(true);
+                            } else if button == Button::DPadUp && idx == 0 {
+                                self.shulkds_title.server_scroll = 0.0;
                             }
                         }
                         _ => {}

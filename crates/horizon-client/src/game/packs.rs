@@ -484,10 +484,39 @@ pub(super) fn stage_pack(
     let started = super::world_content::running();
     let root =
         super::mods::content_root(&root, mods_enabled, dev_mods, Some(&started), &mut |_| {});
+    stage_pack_with_root(
+        root,
+        vanilla_root,
+        assets,
+        res,
+        context,
+        force_unicode,
+        japanese,
+        progress,
+        None,
+    )
+}
+
+/// [`stage_pack`] reusing an already-built content `root` (and optionally an
+/// already-loaded [`PackResources`]), avoiding duplicate `content_root` and
+/// block-sprite atlas work during an in-place world mod reload.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn stage_pack_with_root(
+    root: PathBuf,
+    vanilla_root: &Path,
+    assets: &Arc<Assets>,
+    res: &Resources,
+    context: &WorkerContext,
+    force_unicode: bool,
+    japanese: bool,
+    progress: &super::Progress,
+    existing_pack: Option<PackResources>,
+) -> horizon_client::Result<StagedPack> {
     progress.set(1);
     // The world's models and sprites and the GUI atlas read the same root and nothing of
     // each other: about a second each, side by side.
     let mod_image = !horizon_client::mod_api::mods().is_empty();
+    let need_assets_reload = existing_pack.is_none();
     // The sound events, the GUI sprites' metadata and the language are read here too, not in
     // the frame that applies the reload (about 20 ms of it).
     let (render, atlas, panorama, (sounds, ui_metadata, language)) = std::thread::scope(|s| {
@@ -504,8 +533,13 @@ pub(super) fn stage_pack(
                 lang::Language::load(&[&root], &lang::code()),
             )
         });
+        let render = if need_assets_reload {
+            Some(assets.reload(&root))
+        } else {
+            None
+        };
         (
-            assets.reload(&root),
+            render,
             atlas.join(),
             panorama.join(),
             small
@@ -513,7 +547,6 @@ pub(super) fn stage_pack(
                 .unwrap_or_else(|p| std::panic::resume_unwind(p)),
         )
     });
-    let render = Arc::new(render?);
     let mut atlas = atlas.unwrap_or_else(|p| std::panic::resume_unwind(p))?;
     atlas.font.uniform = force_unicode;
     atlas.font.japanese = japanese;
@@ -522,14 +555,20 @@ pub(super) fn stage_pack(
         panorama: Arc::new(panorama.unwrap_or_else(|p| std::panic::resume_unwind(p))),
     };
     progress.set(2);
-    let pack = PackResources::load(
-        &root,
-        assets.clone(),
-        render,
-        res.facts(),
-        context.biomes.clone(),
-        context.light.clone(),
-    )?;
+    let pack = match existing_pack {
+        Some(pack) => pack,
+        None => {
+            let render = Arc::new(render.expect("assets reloaded when no pack provided")?);
+            PackResources::load(
+                &root,
+                assets.clone(),
+                render,
+                res.facts(),
+                context.biomes.clone(),
+                context.light.clone(),
+            )?
+        }
+    };
     let textures = prepare_renderer_textures(&pack);
     let cem = Arc::new(horizon_client::mobs::cem::CemModels::load(
         &root,

@@ -3030,9 +3030,13 @@ impl Game<'_> {
         let map_telemetry_dirty = self.title.is_none()
             && self.shulkds.dashboard.active_tab == DashboardTab::Minimap
             && telemetry_sig != self.shulkds.dashboard.last_bottom_telemetry_sig;
+        let mp_featured_anim = self.shulkds_featured_promo_anim_active()
+            && !osk_open
+            && self.shulkds_update_modal_view().is_none();
         let should_present = touch_active
             || h != self.shulkds.dashboard.last_bottom_sig
             || (map_telemetry_dirty && elapsed >= std::time::Duration::from_millis(66))
+            || (mp_featured_anim && elapsed >= std::time::Duration::from_millis(33))
             || elapsed >= std::time::Duration::from_millis(500);
         if should_present {
             self.shulkds.dashboard.last_bottom_sig = h;
@@ -4817,6 +4821,11 @@ impl Game<'_> {
             let query = self.catalog_query().to_owned();
             let cursor = query.chars().count();
             return ("Catalog Search".to_owned(), query, cursor, false);
+        }
+        if self.screen == super::Screen::ServerMenu && self.shulkds_server_menu.setting_home {
+            let val = self.shulkds_server_menu.home_name_input.clone();
+            let cursor = val.chars().count();
+            return ("Home Name".to_owned(), val, cursor, false);
         }
         if self.screen == super::Screen::Chat && self.title.is_none() {
             if let Some(screen) = self.ui.chat_screen.as_ref() {

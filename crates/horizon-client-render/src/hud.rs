@@ -2242,6 +2242,14 @@ impl HudAtlas {
                 include_bytes!("../assets/shulkds/logo_dualscreen.png"),
             ),
             (
+                "shulkds/server_logo",
+                include_bytes!("../assets/shulkds/server_logo.png"),
+            ),
+            (
+                "shulkds/featured_server_icon",
+                include_bytes!("../assets/shulkds/featured_server_icon.png"),
+            ),
+            (
                 "shulkds/logo_loading",
                 include_bytes!("../assets/shulkds/logo_loading.png"),
             ),

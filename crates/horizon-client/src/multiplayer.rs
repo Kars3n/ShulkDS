@@ -2199,6 +2199,107 @@ impl Screen {
         }
     }
 
+    pub fn draw_address_icon(
+        &self,
+        atlas: &HudAtlas,
+        batch: &mut HudBatch,
+        address: &str,
+        x: f32,
+        y: f32,
+        size: f32,
+    ) -> bool {
+        let pixels = if let Self::List { icons, .. } = self {
+            let guard = icons.lock().unwrap();
+            guard.get(address).cloned().or_else(|| {
+                guard
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(address))
+                    .map(|(_, v)| v.clone())
+            })
+        } else {
+            None
+        };
+        let slot = crate::hud::WORLD_ICON_SLOTS.saturating_sub(1);
+        let sprite = format!("horizon/world-icon{slot}");
+        if let Some(pixels) = pixels
+            && let Some(rect) = atlas.sprites.get(&sprite)
+        {
+            batch.patches.push(crate::font::Patch {
+                x: (rect.u0 * atlas.width as f32).round() as u32,
+                y: (rect.v0 * atlas.height as f32).round() as u32,
+                width: 64,
+                height: 64,
+                rgba: pixels.to_vec(),
+            });
+            batch.sprite_scaled(atlas, &sprite, x, y, size, size, u32::MAX);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn ping_for_address(&self, address: &str) -> Option<Ping> {
+        let Self::List { pings, .. } = self else {
+            return None;
+        };
+        let p = pings.lock().unwrap();
+        p.iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(address))
+            .map(|(_, v)| v.clone())
+    }
+    pub fn ensure_ping_icon(&self, address: &str) {
+        let Self::List { pings, icons, .. } = self else {
+            return;
+        };
+        let already = {
+            let mut p = pings.lock().unwrap();
+            let exists = p
+                .keys()
+                .any(|k| k.eq_ignore_ascii_case(address));
+            if !exists {
+                p.insert(address.to_owned(), Ping::Pinging);
+            }
+            exists
+        };
+        if already {
+            return;
+        }
+        let addr = address.to_owned();
+        let (pings, icons) = (pings.clone(), icons.clone());
+        let _ = std::thread::Builder::new()
+            .name("horizon-ping-featured".into())
+            .spawn(move || {
+                let result = match crate::net::ping(&addr, Duration::from_secs(5)) {
+                    Ok((json, ms)) => {
+                        if let Some(png) = favicon_bytes(&json)
+                            && let Some(pixels) = icon_pixels(&png)
+                        {
+                            icons.lock().unwrap().insert(addr.clone(), pixels);
+                        }
+                        let motd = crate::component::to_text(&json["description"], &mut |s| {
+                            Text::literal(s)
+                        });
+                        let players = json["players"].as_object().map(|p| {
+                            (
+                                p.get("online").and_then(|n| n.as_i64()).unwrap_or(0),
+                                p.get("max").and_then(|n| n.as_i64()).unwrap_or(0),
+                            )
+                        });
+                        let version = json["version"]["name"].as_str().unwrap_or("?").to_owned();
+                        Ping::Ok {
+                            motd,
+                            players,
+                            player_list: Vec::new(),
+                            ms,
+                            version,
+                        }
+                    }
+                    Err(e) => Ping::Failed(e),
+                };
+                pings.lock().unwrap().insert(addr, result);
+            });
+    }
+
     pub fn trigger_list_button(&mut self, id: u8, saves: &Path) -> Outcome {
         self.click(Some(id), 0.0, 0.0, (480.0, 270.0), saves)
     }

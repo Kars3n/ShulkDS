@@ -18,6 +18,9 @@ pub fn client_ai_step(m: &mut Mob, out: &mut Vec<MobEvent>) {
     ) {
         return;
     }
+    if species == Species::Blaze && !m.kind.id.starts_with("minecraft:") {
+        return;
+    }
     let (w, h) = (f64::from(m.width()), f64::from(m.height()));
     let p = m.position;
     if species == Species::Blaze && m.random.next_int_bound(24).unwrap_or(1) == 0 && !m.silent {

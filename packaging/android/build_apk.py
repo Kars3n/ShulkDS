@@ -42,12 +42,12 @@ LABEL = "ShulkDS"
 # CI builds, signed with that repository's test key: the release key stays out of it.
 DEV_SUFFIX = ".dev"
 VARIANTS = {"dev": (DEV_SUFFIX, " Dev"), "preview": (".preview", " Preview")}
-VERSION_NAME = "1.1.0"
-VERSION_CODE = 116
+VERSION_NAME = "1.1.1"
+VERSION_CODE = 117
 MIN_SDK = 26  # AAudio (cpal)
 TARGET_SDK = 35
 PLATFORM = 36
-BUILD_TOOLS = "35.0.0"
+BUILD_TOOLS = "36.0.0"
 NDK = "28.2.13676358"
 ABI = "arm64-v8a"
 TRIPLE = "aarch64-linux-android"

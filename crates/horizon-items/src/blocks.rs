@@ -78,6 +78,8 @@ pub struct StateFacts {
     pub outline_edges: Arc<[[f64; 6]]>,
     /// `getMapColor(..).id` (0 = NONE).
     pub map_color: u8,
+    /// Optional `[min, max]` experience dropped when broken without silk touch.
+    pub xp: Option<[u32; 2]>,
 }
 /// `MapColor.col` by id.
 pub const MAP_COLORS: [u32; 62] = [
@@ -454,6 +456,7 @@ impl BlockFacts {
             };
             states.push(StateFacts {
                 map_color,
+                xp: entry.xp,
                 outline,
                 outline_edges,
                 name: intern(&state.name),

@@ -27,19 +27,23 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-/// What `sync_data` loaded: whether it was with data packs over the game's
-/// data, and the registries and tags.
-type Synced = (bool, std::result::Result<Arc<SyncData>, String>);
+/// What `sync_data` loaded: the resource root it came from, whether it was
+/// with data packs over the game's data, and the registries and tags.
+type Synced = (
+    std::path::PathBuf,
+    bool,
+    std::result::Result<Arc<SyncData>, String>,
+);
 
-/// The registries and tags, loaded once per world (a world with packs open
-/// or a `/reload` forgets them, as `forget_sync_data` does).
+/// The registries and tags, loaded once per root/world (a different resource
+/// root, a world with packs open, or a `/reload` forgets them, as
+/// `forget_sync_data` does).
 static SYNC: Mutex<Option<Synced>> = Mutex::new(None);
 
 /// The registries and tags a server sends, loaded from `root` the first
 /// time, with the world's data packs' recipes, advancements and dialogs over
-/// them. What was read with packs is read again for a world without them
-/// (their dialogs would stay); a world with packs forgets what was read
-/// before it at open (`finish_open_world`).
+/// them. What was read for another root (e.g., vanilla before an in-place mod
+/// reload) or with a different pack flag is read again.
 pub(super) fn sync_data(
     root: &std::path::Path,
     overlay: &horizon_world::loot::PackOverlay,
@@ -48,13 +52,21 @@ pub(super) fn sync_data(
     let mut sync = SYNC.lock().unwrap_or_else(|e| e.into_inner());
     if sync
         .as_ref()
-        .is_some_and(|(with_packs, _)| *with_packs != packs)
+        .is_some_and(|(cached_root, with_packs, _)| {
+            cached_root.as_path() != root || *with_packs != packs
+        })
     {
         *sync = None;
     }
-    sync.get_or_insert_with(|| (packs, SyncData::load(root, overlay).map(Arc::new)))
-        .1
-        .clone()
+    sync.get_or_insert_with(|| {
+        (
+            root.to_owned(),
+            packs,
+            SyncData::load(root, overlay).map(Arc::new),
+        )
+    })
+    .2
+    .clone()
 }
 
 /// Let go of what `sync_data` loaded: a preload no world used
@@ -81,7 +93,7 @@ pub(super) fn reload_sync_data(
         sync.features.clone_from(&kept.features);
         Arc::new(sync)
     });
-    *SYNC.lock().unwrap_or_else(|e| e.into_inner()) = Some((packs, sync.clone()));
+    *SYNC.lock().unwrap_or_else(|e| e.into_inner()) = Some((root.to_owned(), packs, sync.clone()));
     sync
 }
 
@@ -106,7 +118,10 @@ impl Game<'_> {
 /// The registries and tags a server sends without data packs over them, read
 /// on a helper thread while a server's world prepares: most worlds have no
 /// packs, so it is what `sync_data` would load once the world is open.
-pub(super) struct SyncPreload(std::thread::JoinHandle<std::result::Result<SyncData, String>>);
+pub(super) struct SyncPreload {
+    root: std::path::PathBuf,
+    handle: std::thread::JoinHandle<std::result::Result<SyncData, String>>,
+}
 
 /// Start reading the server's data beside the world's preparation; `None`
 /// when it is read already, or being read (`preload_world_data`).
@@ -115,10 +130,11 @@ pub(super) fn preload_sync_data(root: &std::path::Path) -> Option<SyncPreload> {
         return None;
     }
     let root = root.to_owned();
+    let thread_root = root.clone();
     std::thread::Builder::new()
         .name("Server data preload".into())
-        .spawn(move || SyncData::load(&root, &horizon_world::loot::PackOverlay::NONE))
-        .map(SyncPreload)
+        .spawn(move || SyncData::load(&thread_root, &horizon_world::loot::PackOverlay::NONE))
+        .map(|handle| SyncPreload { root, handle })
         .ok()
 }
 
@@ -129,10 +145,15 @@ impl SyncPreload {
         if !overlay.files.is_empty() {
             return;
         }
-        if let Ok(read) = self.0.join() {
+        if let Ok(read) = self.handle.join() {
             let mut sync = SYNC.lock().unwrap_or_else(|e| e.into_inner());
-            if sync.as_ref().is_none_or(|(with_packs, _)| *with_packs) {
-                *sync = Some((false, read.map(Arc::new)));
+            if sync
+                .as_ref()
+                .is_none_or(|(cached_root, with_packs, _)| {
+                    cached_root != &self.root || *with_packs
+                })
+            {
+                *sync = Some((self.root, false, read.map(Arc::new)));
             }
         }
     }

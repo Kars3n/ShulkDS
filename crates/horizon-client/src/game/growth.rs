@@ -30,7 +30,14 @@ impl Game<'_> {
             _ => Direction::East,
         };
         let pos = BlockPos::new(hit.pos[0], hit.pos[1], hit.pos[2]);
-        let used = self.with_level(|b, level, ticks| b.use_bone_meal(level, ticks, pos, face));
+        let bname = self.block_name(hit.pos);
+        let used = if !bname.starts_with("minecraft:") && bname.ends_with(":soul_vein") {
+            let drop = ItemStack::new(&bname, 1);
+            self.pop_resource(hit.pos, drop);
+            true
+        } else {
+            self.with_level(|b, level, ticks| b.use_bone_meal(level, ticks, pos, face))
+        };
         // ItemStack.causeUseVibration at the player, after the meal is used
         // up (shrunk even in creative): an emptied stack has no use effects.
         if used

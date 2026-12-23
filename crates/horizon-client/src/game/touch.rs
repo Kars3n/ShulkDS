@@ -1022,7 +1022,7 @@ impl Game<'_> {
             self.touch.wanted = !in_bed_chat
                 && (matches!(
                     context,
-                    Some("chat" | "sign" | "book" | "command" | "mod" | "catalog")
+                    Some("chat" | "sign" | "book" | "command" | "mod" | "catalog" | "server_menu")
                 ) || (self.shulkds.config.enabled
                     && context == Some("title")
                     && !self.shulkds_title_split_mode()));
@@ -1301,6 +1301,9 @@ impl Game<'_> {
         // A server's dialog takes the input over whatever is under it (`text_field_focused`).
         if self.dialog_open() {
             return self.dialog_typing().then_some("dialog");
+        }
+        if self.screen == Screen::ServerMenu && self.shulkds_server_menu.setting_home {
+            return Some("server_menu");
         }
         if self.screen == Screen::Chat {
             Some("chat")

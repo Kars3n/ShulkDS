@@ -332,6 +332,7 @@ mod shield;
 mod shoulders;
 mod shulkds_dashboard;
 mod shulkds_options;
+mod shulkds_server_menu;
 mod shulkds_title;
 mod sign_edit;
 mod sniffers;
@@ -893,6 +894,8 @@ enum Screen {
     /// A screen of a native mod's own (`native_mod_screen_open`): it draws and
     /// takes its input through the screen hooks.
     Mod,
+    /// Top-screen Legacy4J-styled server menu for `shulk.sensh.in` (`DPadRight`).
+    ServerMenu,
 }
 impl Screen {
     /// The id native mods see for this screen (`NativeScreenView.id`, the
@@ -921,6 +924,7 @@ impl Screen {
             Screen::Win => "win",
             Screen::DebugOptions => "debug_options",
             Screen::Mod => "mod",
+            Screen::ServerMenu => "shulkds_server_menu",
         }
     }
 }
@@ -2989,6 +2993,7 @@ struct Game<'a> {
     legacy_creative: legacy_creative::LegacyCreativeState,
     legacy_crafting: legacy_crafting::LegacyCraftingState,
     shulkds_options: shulkds_options::ShulkdsOptionsState,
+    shulkds_server_menu: shulkds_server_menu::ServerMenuState,
     shulkds_title: shulkds_title::ShulkdsTitleState,
     control: Option<horizon_client::control::Server>,
     /// The Agent Control setting the socket was last opened or closed for (`agent_settings`).
@@ -6157,9 +6162,39 @@ impl Game<'_> {
                 let silk = held
                     .as_ref()
                     .is_some_and(|h| h.enchantment_level("minecraft:silk_touch") > 0);
-                for d in drops {
-                    if &*d.item != "minecraft:air" {
-                        self.pop_resource(pos, d);
+                let auto_smelt = !silk
+                    && self
+                        .res
+                        .stations()
+                        .enchantments
+                        .has_effect(held.as_ref(), "horizon:auto_smelt");
+                let mut auto_smelt_xp = 0.0f32;
+                for mut d in drops {
+                    if &*d.item == "minecraft:air" {
+                        continue;
+                    }
+                    if auto_smelt
+                        && let Some(cooked) =
+                            world_recipes!(self).cook("minecraft:smelting", &d)
+                    {
+                        let count = d.count;
+                        d = cooked.result.clone();
+                        d.count = d.count.saturating_mul(count);
+                        auto_smelt_xp += cooked.experience * count as f32;
+                    }
+                    self.pop_resource(pos, d);
+                }
+                if auto_smelt_xp > 0.0 {
+                    let xp_int = auto_smelt_xp.round() as u32;
+                    if xp_int > 0 {
+                        self.spawn_orbs(
+                            [
+                                f64::from(pos[0]) + 0.5,
+                                f64::from(pos[1]) + 0.5,
+                                f64::from(pos[2]) + 0.5,
+                            ],
+                            xp_int,
+                        );
                     }
                 }
                 // BeehiveBlock.playerDestroy: silk touch keeps the bees in, so
@@ -6190,7 +6225,7 @@ impl Game<'_> {
                 let xp = if silk && &*facts.name != "minecraft:spawner" {
                     0
                 } else {
-                    self.block_experience(&facts.name)
+                    self.block_experience(&facts.name, facts.xp)
                 };
                 if xp > 0 {
                     self.spawn_orbs(
@@ -8042,6 +8077,7 @@ impl Game<'_> {
                         | Screen::Friends
                         | Screen::Social
                         | Screen::ServerLinks
+                        | Screen::ServerMenu
                         | Screen::ConfirmLink
                         | Screen::DialogWarning
                         | Screen::CommandBlock
@@ -9043,6 +9079,7 @@ impl Game<'_> {
             Screen::Friends => self.draw_friends_screen(&mut batch),
             Screen::Social => self.draw_social_screen(&mut batch),
             Screen::ServerLinks => self.draw_server_links(&mut batch),
+            Screen::ServerMenu => self.draw_shulkds_server_menu(&mut batch),
             Screen::ConfirmLink => self.draw_confirm_link(&mut batch),
             Screen::DialogWarning => self.draw_dialog_warning(&mut batch),
             Screen::CommandBlock => self.draw_command_block(&mut batch),
@@ -14151,31 +14188,36 @@ impl Game<'_> {
         self.level_set(target, state)
     }
     /// DropExperienceBlock / RedStoneOreBlock / SculkBlock experience ranges.
-    fn block_experience(&mut self, name: &str) -> u32 {
-        let (min, max) = match name.trim_start_matches("minecraft:") {
-            "coal_ore" | "deepslate_coal_ore" => (0, 2),
-            "nether_gold_ore" => (0, 1),
-            "lapis_ore" | "deepslate_lapis_ore" | "nether_quartz_ore" => (2, 5),
-            "diamond_ore" | "deepslate_diamond_ore" | "emerald_ore" | "deepslate_emerald_ore" => {
-                (3, 7)
+    fn block_experience(&mut self, name: &str, custom_xp: Option<[u32; 2]>) -> u32 {
+        let (min, max) = if let Some([min, max]) = custom_xp {
+            (min, max)
+        } else {
+            match name.trim_start_matches("minecraft:") {
+                "coal_ore" | "deepslate_coal_ore" => (0, 2),
+                "nether_gold_ore" => (0, 1),
+                "lapis_ore" | "deepslate_lapis_ore" | "nether_quartz_ore" => (2, 5),
+                "diamond_ore"
+                | "deepslate_diamond_ore"
+                | "emerald_ore"
+                | "deepslate_emerald_ore" => (3, 7),
+                "redstone_ore" | "deepslate_redstone_ore" => (1, 5),
+                "sculk" => (1, 1),
+                "sculk_catalyst" | "sculk_sensor" | "calibrated_sculk_sensor"
+                | "sculk_shrieker" => (5, 5),
+                // SpawnerBlock.spawnAfterBreak: 15 + nextInt(15) + nextInt(15).
+                "spawner" => {
+                    let r = &mut self.world.random;
+                    let a = r.next_int_bound(15).unwrap_or(0);
+                    return (15 + a + r.next_int_bound(15).unwrap_or(0)) as u32;
+                }
+                _ => (0, 0),
             }
-            "redstone_ore" | "deepslate_redstone_ore" => (1, 5),
-            "sculk" => (1, 1),
-            "sculk_catalyst" | "sculk_sensor" | "calibrated_sculk_sensor" | "sculk_shrieker" => {
-                (5, 5)
-            }
-            // SpawnerBlock.spawnAfterBreak: 15 + nextInt(15) + nextInt(15).
-            "spawner" => {
-                let r = &mut self.world.random;
-                let a = r.next_int_bound(15).unwrap_or(0);
-                return (15 + a + r.next_int_bound(15).unwrap_or(0)) as u32;
-            }
-            _ => (0, 0),
         };
         if max == 0 {
             return 0;
         }
-        (min + self.world.random.next_int_bound(max - min + 1).unwrap_or(0)) as u32
+        let span = max.saturating_sub(min).saturating_add(1).min(i32::MAX as u32) as i32;
+        min + self.world.random.next_int_bound(span).unwrap_or(0) as u32
     }
     fn tick_experience(&mut self) {
         if self.xp_delay > 0 {
@@ -17173,6 +17215,10 @@ impl Game<'_> {
         if self.sort_key_press(key) || self.hdr_key_press(key) {
             return Ok(());
         }
+        if self.screen == Screen::ServerMenu {
+            self.shulkds_server_menu_key(key);
+            return Ok(());
+        }
         if self.remote.is_some() && self.remote_key(key)? {
             return Ok(());
         }
@@ -17218,6 +17264,7 @@ impl Game<'_> {
                     Screen::Stats | Screen::Friends => self.screen = Screen::Paused,
                     Screen::Social => self.close_social(),
                     Screen::ServerLinks => self.screen = Screen::Paused,
+                    Screen::ServerMenu => self.close_shulkds_server_menu(),
                     // ConfirmScreen.keyPressed: Escape answers no; both return to
                     // the Server Links screen they came from.
                     Screen::ConfirmLink => self.screen = self.confirm_link_back(),
@@ -19388,6 +19435,9 @@ impl Game<'_> {
                         Screen::ServerLinks if pressed && button == MouseButton::Left => {
                             self.server_links_click()?
                         }
+                        Screen::ServerMenu if pressed && button == MouseButton::Left => {
+                            self.shulkds_server_menu_click(self.cursor.0, self.cursor.1);
+                        }
                         Screen::DebugOptions if pressed && button == MouseButton::Left => {
                             self.debug_options_click()
                         }
@@ -19589,6 +19639,19 @@ impl Game<'_> {
                 }
                 // Options consumes presses; releases still reach the bound
                 // gameplay mapping below, including sneak/sprint toggles.
+                WindowEvent::KeyboardInput { event, .. }
+                    if self.screen == Screen::ServerMenu && event.state == ElementState::Pressed =>
+                {
+                    if let PhysicalKey::Code(key) = event.physical_key
+                        && !self.shulkds_server_menu_key(key)
+                        && let Some(text) = event.text.as_deref()
+                    {
+                        for ch in text.chars() {
+                            self.shulkds_server_menu_char(ch);
+                        }
+                    }
+                    return Ok(());
+                }
                 WindowEvent::KeyboardInput { event, .. }
                     if self.screen == Screen::Options && event.state == ElementState::Pressed =>
                 {
@@ -20816,6 +20879,7 @@ impl<'a> Game<'a> {
             legacy_creative: Default::default(),
             legacy_crafting: Default::default(),
             shulkds_options: Default::default(),
+            shulkds_server_menu: Default::default(),
             shulkds_title: Default::default(),
             control: None,
             agent_control_on: false,
@@ -24147,6 +24211,7 @@ mod tests {
             Screen::CommandBlock,
             Screen::BlockEditor,
             Screen::ServerLinks,
+            Screen::ServerMenu,
             Screen::ConfirmLink,
             Screen::DialogWarning,
             Screen::Win,

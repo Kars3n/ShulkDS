@@ -598,6 +598,10 @@ impl Game<'_> {
                 return Ok(());
             }
         }
+        if self.screen == Screen::ServerMenu {
+            self.shulkds_server_menu_pad_button(button);
+            return Ok(());
+        }
         if button == Button::South
             && self.shulkds.config.enabled
             && self.screen == Screen::Chat
@@ -1754,6 +1758,7 @@ impl Game<'_> {
     /// fields, the LAN port.
     fn pad_typing(&self) -> bool {
         self.pad_catalog_typing()
+            || (self.screen == Screen::ServerMenu && self.shulkds_server_menu.setting_home)
             || (self.screen == Screen::Chat && self.title.is_none())
             || self.sign_edit.is_some()
             || matches!(self.book, Some(super::books::BookScreen::Edit { .. }))
@@ -1830,6 +1835,8 @@ impl Game<'_> {
         };
         if self.pad_catalog_typing() {
             self.pad_catalog_osk(key, text, backspace);
+        } else if self.screen == Screen::ServerMenu && self.shulkds_server_menu.setting_home {
+            self.shulkds_server_menu_osk(key, text, backspace);
         } else if self.screen == Screen::Chat && self.title.is_none() {
             match text {
                 Some(t) => self.chat_type(t),

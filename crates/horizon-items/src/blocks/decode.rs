@@ -125,6 +125,15 @@ fn text(v: Value) -> Option<String> {
         None
     }
 }
+fn xp_range(v: Value) -> Option<[u32; 2]> {
+    let arr = v.as_array()?;
+    if arr.len() != 2 {
+        return None;
+    }
+    let min = u32::try_from(arr[0].as_u64()?).ok()?;
+    let max = u32::try_from(arr[1].as_u64()?).ok()?;
+    Some([min, max.max(min)])
+}
 
 #[derive(Default)]
 pub(super) struct Entries<'a>(pub Option<Vec<Entry<'a>>>);
@@ -178,6 +187,7 @@ object!(Entry<'a> {
     offset: bool = false => value(flag),
     outline_offset: Option<bool> = None => value(|v: Value| v.as_bool()),
     map_color: Option<u64> = None => value(unsigned),
+    xp: Option<[u32; 2]> = None => value(xp_range),
     outline: Option<&'a RawValue> = None => typed,
     outline_edges: Option<&'a RawValue> = None => typed,
 });

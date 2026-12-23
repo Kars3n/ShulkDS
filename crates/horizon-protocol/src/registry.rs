@@ -115,23 +115,43 @@ pub struct Dynamic {
     pub registries: HashMap<String, Vec<(String, Option<Tag>)>>,
     /// The `minecraft:dialog` tags the server sent: each tag's entries by id.
     pub dialog_tags: HashMap<String, Vec<i32>>,
+    /// The `minecraft:enchantment` tags the server sent: each tag's entries by id.
+    pub enchantment_tags: HashMap<String, Vec<i32>>,
     /// The peer confirmed the native component registry identity.
     pub custom_components: bool,
 }
 impl Dynamic {
-    /// The dialog tags of a `ClientboundUpdateTagsPacket`.
+    /// The dialog and enchantment tags of a `ClientboundUpdateTagsPacket`.
     pub fn add_tags(&mut self, packet: &UpdateTags) {
-        for r in packet
-            .registries
-            .iter()
-            .filter(|r| r.registry == "minecraft:dialog")
-        {
-            self.dialog_tags = r
-                .tags
-                .iter()
-                .map(|t| (t.name.clone(), t.ids.clone()))
-                .collect();
+        for r in &packet.registries {
+            match r.registry.as_str() {
+                "minecraft:dialog" => {
+                    self.dialog_tags = r
+                        .tags
+                        .iter()
+                        .map(|t| (t.name.clone(), t.ids.clone()))
+                        .collect();
+                }
+                "minecraft:enchantment" => {
+                    self.enchantment_tags = r
+                        .tags
+                        .iter()
+                        .map(|t| (t.name.clone(), t.ids.clone()))
+                        .collect();
+                }
+                _ => {}
+            }
         }
+    }
+    /// Whether `name` is in the synced `#tag` of `minecraft:enchantment`.
+    pub fn enchantment_in_tag(&self, tag: &str, name: &str) -> bool {
+        let Some(id) = self.id("minecraft:enchantment", name) else {
+            return false;
+        };
+        let key = tag.trim_start_matches('#');
+        self.enchantment_tags
+            .get(key)
+            .is_some_and(|ids| ids.contains(&id))
     }
     pub fn add(&mut self, packet: RegistryData) {
         let entries = packet.entries.into_iter().map(|e| (e.id, e.data)).collect();

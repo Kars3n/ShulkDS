@@ -162,23 +162,32 @@ pub struct Brewing {
 /// recipe folder's read when another table holds it (the start loads them
 /// together), else read alone. A file that doesn't parse is left out.
 fn brewing_sources(root: &Path) -> Vec<(String, Value)> {
-    let recipe = root.join("data/minecraft/recipe");
-    let (folder, prefix) = match crate::json_folder::held(&recipe) {
-        Some(folder) => (folder, "brewing/"),
-        None => match crate::json_folder::read(&recipe.join("brewing")) {
-            Ok(folder) => (folder, ""),
-            Err(_) => return Vec::new(),
-        },
-    };
-    folder
-        .files
-        .iter()
-        .filter_map(|f| {
-            let name = f.name.strip_prefix(prefix).filter(|n| !n.contains('/'))?;
-            let v = serde_json::from_slice::<Value>(f.bytes().ok()?).ok()?;
-            Some((format!("minecraft:brewing/{name}"), v))
-        })
-        .collect()
+    let mut out = Vec::new();
+    let mut namespaces = horizon_items::content_namespaces::mod_ids(root);
+    if !namespaces.iter().any(|m| m == "minecraft") {
+        namespaces.push("minecraft".to_owned());
+    }
+    for ns in namespaces {
+        let recipe = root.join(format!("data/{ns}/recipe"));
+        let (folder, prefix) = match crate::json_folder::held(&recipe) {
+            Some(folder) => (folder, "brewing/"),
+            None => match crate::json_folder::read(&recipe.join("brewing")) {
+                Ok(folder) => (folder, ""),
+                Err(_) => continue,
+            },
+        };
+        for f in &folder.files {
+            let Some(name) = f.name.strip_prefix(prefix).filter(|n| !n.contains('/')) else {
+                continue;
+            };
+            let Some(v) = f.bytes().ok().and_then(|b| serde_json::from_slice::<Value>(b).ok())
+            else {
+                continue;
+            };
+            out.push((format!("{ns}:brewing/{name}"), v));
+        }
+    }
+    out
 }
 impl Brewing {
     pub fn load(root: &Path, items: &Items, overlay: &PackOverlay) -> Self {
@@ -198,7 +207,7 @@ impl Brewing {
         // The world's packs' brewing recipes over the game's own: the top
         // pack's file for each id replaces it (`SimpleJsonResourceReloadListener`).
         for (id, files) in overlay.kind("recipe") {
-            if !id.starts_with("minecraft:brewing/") {
+            if !id.split_once(':').is_some_and(|(_, p)| p.starts_with("brewing/")) {
                 continue;
             }
             let Ok(v) = serde_json::from_slice::<Value>(PackOverlay::top(files)) else {
