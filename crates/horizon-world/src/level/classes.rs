@@ -291,6 +291,8 @@ classes! {
     Slime = "SlimeBlock",
     HeavyCore = "HeavyCoreBlock",
     CryingObsidian = "CryingObsidianBlock",
+    Icicle = "IcicleBlock",
+    AbstractCrystalCluster = "AbstractCrystalClusterBlock",
 }
 
 /// Java interfaces Horizon's port consults through `instanceof`.

@@ -446,9 +446,9 @@ impl Game<'_> {
     }
 
     /// `ClientPacketListener.handleExplosion`: the blast's particles (and its
-    /// sound, when the packet carries it), then the player's push.
+    /// sound, when the packet carries it). Pushes arrive separately.
     pub(super) fn remote_explode(&mut self, p: &play::Explode) {
-        if p.play_sound {
+        if let Some(sound) = &p.sound {
             let pitch = (1.0
                 + (self.particles.random().next_float() - self.particles.random().next_float())
                     * 0.2)
@@ -456,25 +456,19 @@ impl Game<'_> {
             // The packet's explosionSound: a wind charge's burst, a bed's
             // or anchor's blast, a modded sound.
             let sound = self
-                .remote_sound_name(&p.sound)
+                .remote_sound_name(sound)
                 .unwrap_or_else(|| "minecraft:entity.generic.explode".to_owned());
             self.audio.play(&sound, Some(p.center), 4.0, pitch);
         }
-        if let Some(options) = self.received_particle(&p.particle, p.center) {
+        if let Some(particle) = &p.particle
+            && let Some(options) = self.received_particle(particle, p.center)
+        {
             self.particles.add(&options, p.center, [1.0, 0.0, 0.0]);
         }
         // A wind charge's burst throws none.
         if !p.block_particles.is_empty() {
             self.particles
                 .track_explosion(p.center, p.radius, p.block_count.max(0) as usize);
-        }
-        // Entity.pushFromExplosion.
-        if let (Some(push), Some(player)) = (p.knockback, self.player.as_mut()) {
-            player.velocity = Vec3::new(
-                player.velocity.x + push[0],
-                player.velocity.y + push[1],
-                player.velocity.z + push[2],
-            );
         }
     }
 
@@ -673,7 +667,7 @@ impl Game<'_> {
         radius: f32,
         block_count: usize,
         emitter: &str,
-        sound: &str,
+        _sound: &str,
         block_particles: bool,
     ) -> Option<play::Explode> {
         let hub = &self.lan.as_ref()?.hub;
@@ -702,20 +696,15 @@ impl Game<'_> {
             center,
             radius,
             block_count: block_count as i32,
-            knockback: None,
-            particle: particle(emitter)?,
-            sound: match hub.registry_id("minecraft:sound_event", sound) {
-                Some(id) => (id, None),
-                None => (-1, Some((sound.into(), None))),
-            },
+            particle: particle(emitter),
+            sound: None,
             block_particles,
-            play_sound: false,
         })
     }
 
     /// `packet` to each player within 64 blocks of its centre, with the push
     /// `pushed` holds for them.
-    fn send_explosion(&self, mut packet: play::Explode, pushed: &[(u32, [f64; 3])]) {
+    fn send_explosion(&self, packet: play::Explode, pushed: &[(u32, [f64; 3])]) {
         let Some(host) = self.lan.as_ref() else {
             return;
         };
@@ -728,7 +717,10 @@ impl Game<'_> {
             }
             match pushed.iter().find(|(conn, _)| *conn == g.conn) {
                 Some((_, push)) => {
-                    packet.knockback = Some(*push);
+                    g.send(&C::AddEntityMotion(play::AddEntityMotion {
+                        id: g.entity_id,
+                        impulse: *push,
+                    }));
                     g.send(&C::Explode(packet.clone()));
                 }
                 None => g.sender.send(plain.clone()),

@@ -222,6 +222,7 @@ pub(super) fn effect_particle(effect: &str, ambient: bool) -> Option<ParticleOpt
     Some(match effect.trim_start_matches("minecraft:") {
         "trial_omen" => ParticleOptions::simple(ParticleType::TrialOmen),
         "raid_omen" => ParticleOptions::simple(ParticleType::RaidOmen),
+        "freezing" => ParticleOptions::simple(ParticleType::Freezing),
         other => {
             let color = horizon_client::brewing::effect(other)?.color;
             let channel = |shift: u32| ((color >> shift) & 255) as f32 / 255.0;

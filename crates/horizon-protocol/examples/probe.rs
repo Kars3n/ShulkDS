@@ -43,17 +43,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .encode(),
     )?;
+    let mut threshold = None;
     loop {
         let (id, payload) = c.recv()?;
         match login::Clientbound::decode(id, &payload)? {
-            login::Clientbound::Compression(p) => c.set_compression(p.threshold),
+            login::Clientbound::SetupCompression(t) => threshold = Some(t.threshold),
             login::Clientbound::LoginFinished(p) => {
                 println!(
                     "logged in as {} {}",
                     p.profile.name,
                     horizon_protocol::crypto::uuid_string(p.profile.uuid)
                 );
-                c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())?;
+                // LoginFinished's options turn compression on around the acknowledgement.
+                horizon_protocol::login_client::apply_connection_options(
+                    &mut c,
+                    p.options,
+                    threshold,
+                    None,
+                    &login::Serverbound::LoginAcknowledged(Empty).encode(),
+                )?;
                 break;
             }
             login::Clientbound::Disconnect(p) => return Err(p.reason_json.into()),

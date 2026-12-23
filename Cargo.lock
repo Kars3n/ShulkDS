@@ -613,6 +613,7 @@ dependencies = [
  "rand_core",
  "rustc_version",
  "subtle",
+ "zeroize",
 ]
 
 [[package]]
@@ -1366,6 +1367,7 @@ name = "horizon-command"
 version = "0.1.0"
 dependencies = [
  "horizon-client-core",
+ "horizon-core",
  "horizon-protocol",
  "horizon-world",
 ]
@@ -1511,8 +1513,12 @@ name = "horizon-protocol"
 version = "0.1.0"
 dependencies = [
  "aes",
+ "curve25519-dalek",
  "flate2",
+ "form_urlencoded",
  "getrandom 0.3.4",
+ "hkdf",
+ "hmac",
  "horizon-core",
  "horizon-world",
  "ipconfig",

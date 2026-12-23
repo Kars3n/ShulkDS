@@ -462,6 +462,7 @@ impl ServerEntity {
             let sync = EntityPositionSync {
                 id: e.id,
                 path: PositionPath::Linear(e.position),
+                head_yaw: e.head_yaw,
                 yaw: e.yaw,
                 pitch: e.pitch,
                 on_ground: e.on_ground,
@@ -832,14 +833,21 @@ pub struct Entities {
     /// `entity-broadcast-range-percentage` (None: 100), which scales every
     /// type's tracking range (MinecraftServer.getScaledTrackingDistance).
     pub range_percent: Option<i32>,
-    /// ServerLevel.tick runs ChunkMap.tick after the block ticks, the raids
-    /// and ServerChunkCache.tickChunks' spawning and thunder, and before the
-    /// entities: an entity that joined the level by then (ids in these
-    /// ranges, each from after its first number up to its second; a player
-    /// aside) has its first update in the pass that pairs it, before it
-    /// moves. One the entities' own ticks added waits for the next pass, as
-    /// vanilla's waits for the next tick.
+    /// ServerLevel.tick runs the block ticks, the raids and
+    /// ServerChunkCache.tick, then the entities, then
+    /// ChunkMap.sendEntityChanges: an entity that joined the level before
+    /// the entity pass by then (ids in these ranges, each from after its
+    /// first number up to its second; a player aside) has its first update
+    /// in the pass that pairs it, after that tick's own move. One the
+    /// entities' own ticks added waits for the next pass, as vanilla's
+    /// waits for the next tick.
     pub synced: Vec<(i32, i32)>,
+    /// Entities not tracked yet, as they joined the level (`joined_states`):
+    /// pairing (and a new ServerEntity's starting state) reads these, while
+    /// this tick's own states drive the first update, as vanilla's
+    /// ChunkMap.addEntity pairs at join time and sendEntityChanges then
+    /// sends the tick's changes.
+    pub joined: crate::fast_hash::FxHashMap<i32, EntityState>,
     states: crate::fast_hash::FxHashMap<i32, ServerEntity>,
     /// The level tick, stamped on every entity still in the level.
     tick: u32,
@@ -921,19 +929,14 @@ impl Entities {
             .collect()
     }
 
-    /// Puts the `joined_states` in place of this tick's own.
-    pub fn starting_from<'a>(
-        entities: &mut [&'a EntityState],
-        joined: &'a crate::fast_hash::FxHashMap<i32, EntityState>,
-    ) {
-        if joined.is_empty() {
-            return;
-        }
-        for e in entities.iter_mut() {
-            if let Some(j) = joined.get(&e.id) {
-                *e = j;
-            }
-        }
+    /// A falling block or primed TNT that has not moved yet at its pairing
+    /// pass: it ticks after this pass (the late ordered pass), so its first
+    /// update waits for the next pass, whose state is after that first tick,
+    /// as vanilla's sendEntityChanges runs after the entity pass.
+    fn deferred_first(s: &ServerEntity, e: &EntityState) -> bool {
+        (e.kind == "minecraft:falling_block" || e.kind == "minecraft:tnt")
+            && e.position == s.base
+            && e.velocity.iter().all(|v| *v == 0.0)
     }
 
     /// One tick of ChunkMap.tick for the entities in the level now and the
@@ -964,7 +967,8 @@ impl Entities {
             let mut added = false;
             let s = self.states.entry(e.id).or_insert_with(|| {
                 added = true;
-                ServerEntity::new(e, kind(&e.kind), riding)
+                let joined = self.joined.get(&e.id).unwrap_or(e);
+                ServerEntity::new(joined, kind(&e.kind), riding)
             });
             s.seen = now;
             s.index = index;
@@ -1157,6 +1161,7 @@ impl Entities {
             // Paired as it joined, then its first changes go to everyone
             // tracking it, those just paired with it included.
             let synced = s.added
+                && !Self::deferred_first(s, e)
                 && e.kind != "minecraft:player"
                 && self
                     .synced
@@ -1188,7 +1193,12 @@ impl Entities {
                 {
                     let bodies = pairing.get_or_insert_with(|| {
                         let mut packets = Vec::new();
-                        s.pairing(e, kind, riding, &mut packets);
+                        s.pairing(
+                            self.joined.get(&e.id).unwrap_or(e),
+                            kind,
+                            riding,
+                            &mut packets,
+                        );
                         packets.iter().map(play::Clientbound::encode).collect()
                     });
                     v.out.extend(bodies.iter().cloned());
@@ -1214,6 +1224,7 @@ impl Entities {
             }
         }
         self.states.retain(|_, s| s.seen == now);
+        self.joined.clear();
     }
 }
 
@@ -1821,11 +1832,11 @@ mod tests {
         joined.velocity = [0.0, 0.2, 0.0];
         let mut first = state(1.5);
         first.needs_sync = true;
-        let mut entities = vec![&first];
+        let entities = vec![&first];
         let joins = level.joined_states(&entities, vec![joined.clone()]);
         assert!(joins[&7].needs_sync);
-        Entities::starting_from(&mut entities, &joins);
-        assert_eq!(entities[0].position, [1.0, 64.0, 0.0]);
+        level.joined = joins;
+        assert_eq!(entities[0].position, [1.5, 64.0, 0.0]);
         c.tick(&mut level, &entities);
         let add = body(play::Clientbound::AddEntity(AddEntity {
             id: 7,
@@ -1854,13 +1865,15 @@ mod tests {
         assert!(c.out[0].contains(&moved), "{:?}", c.out[0]);
     }
 
-    /// An entity that joined before the tick's ChunkMap.tick point (a
+    /// An entity that joined before the tick's entity pass (a
     /// falling block from a block tick, a naturally spawned mob) has its
     /// first update in the pass that pairs it: tick 0 of its interval,
-    /// before it moves, which the client just paired with gets too (a move
-    /// by nothing: `tickCount % 60 == 0`). A falling block that lands within
-    /// 20 ticks is never sent a move. One added by the entities' ticks has
-    /// its first update in the next pass.
+    /// after that tick's own move, which the client just paired with gets
+    /// too (`tickCount % 60 == 0`). A falling block that has not moved yet
+    /// at pairing (it ticks in the late pass, after this pass) waits for
+    /// the next pass, whose state is after that first tick; a falling
+    /// block that lands within 20 ticks is never sent another move. One
+    /// added by the entities' ticks has its first update in the next pass.
     #[test]
     fn an_entity_joined_before_the_chunk_map_tick_is_updated_as_it_is_paired() {
         let mut sand = state(0.5);
@@ -1875,6 +1888,10 @@ mod tests {
                 },
             )))
         };
+        let motion = body(play::Clientbound::SetEntityMotion(SetEntityMotion {
+            id: 7,
+            velocity: [0.0, -0.04, 0.0],
+        }));
         let passes = |synced: Vec<(i32, i32)>| {
             let mut level = Entities {
                 synced,
@@ -1885,16 +1902,24 @@ mod tests {
             let paired = c.out[0][1..].to_vec();
             let mut fallen = sand.clone();
             fallen.position[1] -= 0.04;
+            fallen.velocity = [0.0, -0.04, 0.0];
             c.tick(&mut level, &[&fallen]);
             (paired, c.out[0].clone())
         };
-        // Updated in place as it was paired; its fall waits for tick 20.
+        // Not yet fallen at pairing: its first update is the next pass's,
+        // with its first tick's move and motion; then tick 20 waits.
         for synced in [vec![(i32::MIN, 7)], vec![(i32::MIN, 3), (5, 9)]] {
-            assert_eq!(passes(synced), (vec![move_by(0)], vec![]));
+            assert_eq!(
+                passes(synced),
+                (vec![], vec![motion.clone(), move_by(-164)])
+            );
         }
         // Its first update is the next pass's, after it fell.
         for synced in [vec![], vec![(i32::MIN, 6)], vec![(7, 9)]] {
-            assert_eq!(passes(synced), (vec![], vec![move_by(-164)]));
+            assert_eq!(
+                passes(synced),
+                (vec![], vec![motion.clone(), move_by(-164)])
+            );
         }
     }
 

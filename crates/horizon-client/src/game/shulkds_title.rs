@@ -1832,7 +1832,7 @@ impl Game<'_> {
                             "Pinging...".to_owned(),
                             rgba(218, 178, 255, 255),
                             "Official Server".to_owned(),
-                            "26.3".to_owned(),
+                            horizon_core::version::VANILLA_VERSION.to_owned(),
                             "Survival · Custom Enchants · Homes".to_owned(),
                         ),
                         _ => (

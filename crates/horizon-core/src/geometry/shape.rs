@@ -1,5 +1,6 @@
 use super::{
     Aabb, Axis, BlockHit, COLLISION_EPSILON, Direction, Vec3, clamp, floor_i32, java_max, java_min,
+    math_clamp,
 };
 use crate::position::BlockPos;
 use std::fmt;
@@ -435,9 +436,9 @@ impl VoxelShape {
         let mut best = None;
         for aabb in self.boxes.iter() {
             let candidate = Vec3::new(
-                clamp(point.x, aabb.min(Axis::X), aabb.max(Axis::X)),
-                clamp(point.y, aabb.min(Axis::Y), aabb.max(Axis::Y)),
-                clamp(point.z, aabb.min(Axis::Z), aabb.max(Axis::Z)),
+                math_clamp(point.x, aabb.min(Axis::X), aabb.max(Axis::X)),
+                math_clamp(point.y, aabb.min(Axis::Y), aabb.max(Axis::Y)),
+                math_clamp(point.z, aabb.min(Axis::Z), aabb.max(Axis::Z)),
             );
             if best
                 .is_none_or(|old| point.distance_squared(candidate) < point.distance_squared(old))

@@ -154,6 +154,7 @@ pub fn allowed_in_peaceful(s: Species) -> bool {
             | S::Creeper
             | S::Drowned
             | S::ElderGuardian
+            | S::Frostbite
             | S::Enderman
             | S::Endermite
             | S::Evoker

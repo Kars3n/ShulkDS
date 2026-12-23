@@ -533,9 +533,9 @@ mod tests {
             ),
             (
                 "res.zip",
-                &[("26.3/horizon-resources.json", b"{}")],
+                &[("26.4/horizon-resources.json", b"{}")],
                 Kind::Resources,
-                "26.3/",
+                "26.4/",
             ),
             (
                 "m.zip",
@@ -681,8 +681,8 @@ mod tests {
         zip_of(
             &right,
             &[
-                ("26.3/horizon-resources.json", manifest.as_bytes()),
-                ("26.3/facts.json", b"[]"),
+                ("26.4/horizon-resources.json", manifest.as_bytes()),
+                ("26.4/facts.json", b"[]"),
             ],
         );
         let done = install(&right, "right.zip", &places).unwrap();

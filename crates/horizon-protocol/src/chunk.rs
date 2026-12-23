@@ -8,9 +8,9 @@ use crate::{
 };
 use horizon_world::nbt::Tag;
 
-/// Blocks: 16^3 entries; biomes: 4^3 entries per section.
+/// 26.4 transmits a biome for every block in a 16³ section.
 pub const BLOCKS: usize = 4096;
-pub const BIOMES: usize = 64;
+pub const BIOMES: usize = BLOCKS;
 
 /// Which palette Strategy a container uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,7 +33,7 @@ impl Strategy {
             (_, 0) => (true, 0),
             (Self::Blocks, 1..=4) => (true, 4),
             (Self::Blocks, 5..=8) => (true, bits),
-            (Self::Biomes, 1..=3) => (true, bits),
+            (Self::Biomes, 1..=8) => (true, bits),
             _ => (false, global_bits.max(bits)),
         }
     }
@@ -426,19 +426,52 @@ mod tests {
         two[100] = 9;
         let p = Paletted::from_values(&two, Strategy::Blocks, 16);
         assert_eq!((p.bits, p.data.len()), (4, 256));
-        // Biomes with two values use one bit; more than eight use the global palette.
+        // Biomes with two values use one bit; more than 256 use the global palette.
         let mut biomes = vec![3; BIOMES];
         biomes[5] = 4;
         assert_eq!(Paletted::from_values(&biomes, Strategy::Biomes, 7).bits, 1);
-        let many: Vec<i32> = (0..BIOMES as i32).map(|i| i % 9).collect();
-        let g = Paletted::from_values(&many, Strategy::Biomes, 7);
-        assert!(g.palette.is_empty() && g.bits == 7);
-        assert_eq!(g.get(10), 1);
+        let many: Vec<i32> = (0..BIOMES as i32).map(|i| i % 257).collect();
+        let g = Paletted::from_values(&many, Strategy::Biomes, 9);
+        assert!(g.palette.is_empty() && g.bits == 9);
+        assert_eq!(g.get(258), 1);
         // Over 256 block states: global palette with the registry's bit width.
         let wide: Vec<i32> = (0..BLOCKS as i32).map(|i| i * 7).collect();
         let g = Paletted::from_values(&wide, Strategy::Blocks, 16);
         assert!(g.palette.is_empty() && g.bits == 16);
         assert_eq!(g.get(4095), 4095 * 7);
+    }
+
+    /// 26.4's `LevelChunkSection.write`: after the block states, a biome per block. Built by hand as
+    /// `PalettedContainer.write` lays out a two-biome container (one bit, a linear palette of two ids,
+    /// 4096 bits in 64 longs) followed by a second section, which must start where the first ends.
+    #[test]
+    fn a_26_4_section_reads_a_biome_per_block() {
+        let mut wire = vec![0, 16, 0, 0]; // 16 blocks, no fluids
+        wire.extend([0, 1]); // block states: one state, id 1
+        wire.extend([1, 2, 5, 9]); // biomes: 1 bit, palette [5, 9]
+        // Blocks y 0..8 take biome 5 (index 0), y 8..16 biome 9: bit i of word w is entry 64 w + i.
+        for word in 0..64 {
+            let value: u64 = if word >= 32 { u64::MAX } else { 0 };
+            wire.extend(value.to_be_bytes());
+        }
+        wire.extend([0, 0, 0, 0, 0, 0, 0, 3]); // the next section: air, all biome 3
+        let mut r = Reader::new(&wire);
+        let first = Section::read(&mut r, 16, 7).unwrap();
+        let second = Section::read(&mut r, 16, 7).unwrap();
+        assert_eq!(r.remaining(), 0);
+        assert_eq!((first.biomes.get(0), first.biomes.get(7 << 8 | 15)), (5, 5));
+        assert_eq!((first.biomes.get(8 << 8), first.biomes.get(4095)), (9, 9));
+        assert_eq!(second.biomes.get(4095), 3);
+        // Five to eight bits keep a palette in 26.4 (a hash map), which 26.3 sent as the global one.
+        let many: Vec<i32> = (0..BLOCKS as i32).map(|i| i % 20 * 3).collect();
+        let p = Paletted::from_values(&many, Strategy::Biomes, 7);
+        assert_eq!((p.bits, p.palette.len()), (5, 20));
+        let mut w = Writer::new();
+        p.write(&mut w);
+        assert_eq!(
+            Paletted::read(&mut Reader::new(&w.data), Strategy::Biomes, 7).unwrap(),
+            p
+        );
     }
 
     #[test]

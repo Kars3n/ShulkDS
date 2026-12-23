@@ -3888,9 +3888,9 @@ impl Game<'_> {
         }
     }
     /// `handleSetEntityMotion`: the velocity its wings flap by.
-    pub(super) fn remote_dragon_motion(&mut self, id: i32, velocity: [f64; 3]) {
+    pub(super) fn remote_dragon_motion(&mut self, id: i32, motion: super::remote::Motion) {
         if let Some(d) = self.remote_dragon_mut(id) {
-            d.velocity = Vec3::new(velocity[0], velocity[1], velocity[2]);
+            motion.apply(&mut d.velocity);
         }
     }
     /// `handleHurtAnimation` and `handleDamageEvent`: the red flash.

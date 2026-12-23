@@ -97,6 +97,15 @@ pub struct RegistryIds {
     pub tags: Vec<String>,
 }
 const EMPTY: &[String] = &[];
+/// Registries data packs reload: their ids come from the loaded packs, not
+/// from vanilla's export, whose lists would shadow the live ones.
+const RELOADED: [&str; 5] = [
+    "minecraft:advancement",
+    "minecraft:recipe",
+    "minecraft:loot_table",
+    "minecraft:predicate",
+    "minecraft:item_modifier",
+];
 /// ClientboundCustomChatCompletionsPacket.Action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CustomCompletionAction {
@@ -173,13 +182,6 @@ impl Registries {
         fill(&mut self.templates, "templates");
         fill(&mut self.persistent_components, "persistent_components");
         fill(&mut self.learnable_recipes, "learnable_recipes");
-        const RELOADED: [&str; 5] = [
-            "minecraft:advancement",
-            "minecraft:recipe",
-            "minecraft:loot_table",
-            "minecraft:predicate",
-            "minecraft:item_modifier",
-        ];
         for (name, entry) in r["by_registry"].as_object().into_iter().flatten() {
             if RELOADED.contains(&name.as_str()) || self.by_registry.contains_key(name) {
                 continue;
@@ -237,9 +239,10 @@ impl Registries {
         fill(&mut self.persistent_components, &e.persistent_components);
         fill(&mut self.learnable_recipes, &e.learnable_recipes);
         for (name, ids) in &e.by_registry {
-            if !self.by_registry.contains_key(name) {
-                self.by_registry.insert(name.clone(), ids.clone());
+            if RELOADED.contains(&name.as_str()) || self.by_registry.contains_key(name) {
+                continue;
             }
+            self.by_registry.insert(name.clone(), ids.clone());
         }
         if self.block_entities.is_empty() {
             self.block_entities.clone_from(&e.block_entities);
@@ -255,9 +258,13 @@ impl Registries {
                 .clone_from(&e.advancement_criteria);
         }
     }
-    /// The element ids of a registry (sorted).
+    /// The element ids of a registry (sorted). An entry the export or a
+    /// sync left empty never shadows the field the game filled: a reloaded
+    /// registry's live ids are the field's (`recipes`, `advancements`).
     pub fn ids(&self, registry: &str) -> &[String] {
-        if let Some(r) = self.by_registry.get(registry) {
+        if let Some(r) = self.by_registry.get(registry)
+            && !r.ids.is_empty()
+        {
             return &r.ids;
         }
         match registry {

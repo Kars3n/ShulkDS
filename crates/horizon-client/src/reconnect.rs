@@ -234,7 +234,7 @@ mod tests {
             true
         ));
         assert!(!allowed("You logged in from another location", None, true));
-        assert!(!allowed("Incompatible client! Please use 26.3", None, true));
+        assert!(!allowed("Incompatible client! Please use 26.4", None, true));
         assert!(!allowed("You have been idle for too long!", None, true));
         assert!(
             !allowed("Go away", None, true),
@@ -254,7 +254,7 @@ mod tests {
         // vanilla's disconnect.loginFailedInfo texts and the inner key).
         let failed = |why: &str| format!("Failed to log in: {why}");
         assert!(!allowed(
-            &failed("Invalid session (Try restarting your game and the launcher)"),
+            &failed("Invalid session (try restarting your game and the launcher)"),
             Some("disconnect.loginFailedInfo.invalidSession"),
             false
         ));

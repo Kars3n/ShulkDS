@@ -776,6 +776,9 @@ impl Game<'_> {
                 break;
             }
             let item = match &self.creatures.projectiles[projectile].kind {
+                horizon_client::projectiles::ProjectileKind::IceBall => {
+                    Some("minecraft:ice_ball".to_owned())
+                }
                 horizon_client::projectiles::ProjectileKind::Snowball => {
                     Some("minecraft:snowball".to_owned())
                 }
@@ -1911,9 +1914,16 @@ impl Game<'_> {
                         });
                     });
                 }
+                // CANCEL_USE_ITEM stops the action without firing a bow or releasing a trident.
+                7 => {
+                    self.as_guest(host, conn, |g| {
+                        g.using = None;
+                        g.end_mod_use();
+                    });
+                }
                 // SWAP_ITEM_WITH_OFFHAND: the hands swap and the item in use stops
                 // (ServerGamePacketListenerImpl.handlePlayerAction), not for spectators.
-                7 if !spectator => {
+                8 if !spectator => {
                     // The mods hear the swap first, and may stop it: the
                     // client, which swapped at once, gets its slots back.
                     let (uuid, name) = {
@@ -1949,7 +1959,7 @@ impl Game<'_> {
                     self.native_player_swap_with_equipment_slot(guest.uuid, &guest.name, "offhand");
                 }
                 // STAB: `PiercingWeapon.attack` of a left click with a spear.
-                8 if !spectator => self.guest_jab(host, conn),
+                9 if !spectator => self.guest_jab(host, conn),
                 _ => {}
             },
             // handleSetCarriedItem: a new slot stops a main-hand use.
@@ -4119,6 +4129,14 @@ impl Game<'_> {
             let Some(player) = game.player.as_mut() else {
                 return (Vec::new(), None);
             };
+            // A hurt another entity landed before this tick marked the
+            // velocity (Entity.markHurt) with the knockback it gave: in
+            // 26.4 every entity ticks (`EntityTickList.forEach`) before
+            // `ChunkMap.sendEntityChanges`, and the guest precedes the mob
+            // that hit it, so the packet carries that velocity as it stood,
+            // not decayed by this tick's travel below. Snapshot it here;
+            // a hurt this tick itself deals still goes out after travel.
+            let marked_before = player.health.sync_velocity.then_some(player.velocity);
             player.fluids.boat = boat;
             let mut w = MotionWorld {
                 entities: &[],
@@ -4267,10 +4285,14 @@ impl Game<'_> {
             .server_travel();
             // Landing damage from this travel reaches the tracker too.
             events.append(&mut player.events);
-            // A hurt since the last tick marked the velocity (Entity.markHurt):
-            // ServerEntity.sendChanges sends it as it is after this travel.
+            // ServerEntity.sendChanges sends a marked velocity: the snapshot
+            // from before this travel when the hurt predates the tick
+            // (`marked_before`), else the velocity as this travel left it.
             let marked = std::mem::take(&mut player.health.sync_velocity);
-            let velocity = marked.then_some(player.velocity);
+            let velocity = match marked_before {
+                Some(before) if marked => Some(before),
+                _ => marked.then_some(player.velocity),
+            };
             // Player.causeFallDamage: a fall of 2 blocks or more counts.
             for event in &events {
                 if let MotionEvent::Fall(horizon_client::landing::FallEvent::Statistic(cm)) = event

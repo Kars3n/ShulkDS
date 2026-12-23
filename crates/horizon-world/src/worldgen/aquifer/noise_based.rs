@@ -1,4 +1,4 @@
-//! Stateful 26.3 underground fluid and pressure selection.
+//! Stateful 26.4 underground fluid and pressure selection.
 use super::{AquiferField, AquiferSamplers, FluidPicker, FluidStatus};
 use crate::registry::{BlockRegistry, BlockStateId};
 use horizon_core::{
@@ -296,11 +296,13 @@ impl<P: FluidPicker, F: PositionalRandom, B: AquiferBlockStates> NoiseBasedAquif
             .try_reserve(volume.size())
             .map_err(|_| AquiferError::Allocation)?;
         let mut maximum = i32::MIN;
-        let mut index = 0;
-        for z in 0..sizes[1] {
-            for x in 0..sizes[0] {
+        // Vanilla reads the buffer at `indexUnchecked(x, 0, z)` in x-outer
+        // order; 26.4's flat layout is x-major, so a z-outer sequential read
+        // transposes the x/z surface values.
+        for x in 0..sizes[0] {
+            for z in 0..sizes[1] {
+                let index = volume.index([x as usize, 0, z as usize]).expect("in range");
                 let value = (buffer[index] as f64).floor() as i32;
-                index += 1;
                 self.surfaces.insert(
                     ChunkPos::new(
                         low[0].wrapping_add(x).wrapping_shl(2),

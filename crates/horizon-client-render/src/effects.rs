@@ -110,6 +110,8 @@ pub enum EffectAction {
     Hurt(&'static str, f32),
     /// PoisonMobEffect: one magic damage while above one health.
     Poison,
+    /// FreezingMobEffect: freeze the player for one tick.
+    Freeze,
     Exhaust(f32),
     /// FoodData.eat(nutrition, saturation modifier).
     Eat(i32, f32),
@@ -124,6 +126,7 @@ fn periodic(id: &str, tick: i32, amp: i32) -> Option<EffectAction> {
         "regeneration" if every(50) => Some(EffectAction::Heal(1.0)),
         "poison" if every(25) => Some(EffectAction::Poison),
         "wither" if every(40) => Some(EffectAction::Hurt("minecraft:wither", 1.0)),
+        "freezing" => Some(EffectAction::Freeze),
         "hunger" => Some(EffectAction::Exhaust(0.005 * (amp + 1) as f32)),
         "saturation" if tick >= 1 => Some(EffectAction::Eat(amp + 1, 1.0)),
         "instant_health" if tick >= 1 => Some(EffectAction::Heal((4 << amp.min(30)) as f32)),
@@ -365,6 +368,7 @@ impl PlayerEffects {
             fire_resistance: self.get("fire_resistance").is_some(),
             dolphins_grace: self.get("dolphins_grace").is_some(),
             weaving: self.get("weaving").is_some(),
+            freezing: self.get("freezing").is_some(),
             water_breathing: self.get("water_breathing").is_some()
                 || self.get("conduit_power").is_some(),
             breath_of_the_nautilus: self.get("breath_of_the_nautilus").is_some(),
@@ -405,6 +409,8 @@ pub struct StatusFlags {
     pub dolphins_grace: bool,
     /// Weaving: cobwebs hold half as much (`WebBlock.entityInside`).
     pub weaving: bool,
+    /// Freezing prevents thawing and increases freeze damage.
+    pub freezing: bool,
     pub water_breathing: bool,
     pub breath_of_the_nautilus: bool,
     /// Armor enchantment protection per damage type id (`EnchantmentHelper.getDamageProtection`).
@@ -615,6 +621,17 @@ mod tests {
         assert_eq!((e.amplifier, e.duration), (0, 7800));
         // Weaker and shorter: ignored.
         assert!(!fx.add(EffectInstance::new("speed", 100, 0)));
+    }
+
+    #[test]
+    fn freezing_applies_each_tick_until_the_effect_expires() {
+        let mut fx = PlayerEffects::default();
+        fx.add(EffectInstance::new("freezing", 2, 3));
+        assert!(fx.status().freezing);
+        assert_eq!(fx.tick(), vec![EffectAction::Freeze]);
+        assert_eq!(fx.tick(), vec![EffectAction::Freeze]);
+        assert!(!fx.status().freezing);
+        assert!(fx.tick().is_empty());
     }
 
     #[test]

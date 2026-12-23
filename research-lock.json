@@ -1,23 +1,18 @@
 {
   "minecraft": {
-    "version": "26.3",
-    "manifest_sha1": "11f1aefe473eefba0af62e3286c33b692807b2eb",
+    "version": "26.4",
+    "manifest_sha1": "f28593f100192e4ff35c66734d29aad86fc7afd8",
     "accepted_manifest_sha1": [
-      "4fe1aa1ef8da1cb95c5bad1fb98890ca56dd8ca3",
-      "702fe59163c6ee6578607daa85811d9bc9c7cc40",
-      "61fff1316bd50312624a858bbb5eb18fa45208ed",
-      "5df1795e16eea19d75b923d66ecca9ce183353c5"
+      "3a6156214e8e872d28b5b9e8a0ec6d668db7508c",
+      "939140a66838424aa7b3e2e2457bdfba2577f29c"
     ],
-    "accepted_manifest_note": "Other 26.3 version JSONs Mojang republished: only assetIndex differs (non-English translations), jars and libraries are identical. A launcher may still hold any of them.",
+    "accepted_manifest_note": "Other 26.4 version JSONs Mojang republished: only assetIndex differs; client and server jars and Java major are unchanged.",
     "accepted_asset_index_sha1": [
-      "abfaa525f923f807df8b4e4d29c1b5e3a104adbe",
-      "1e4e4a68dece1c0f51b8f93b45da8fe8da51bcd3",
-      "0c8f43b28f837869c1e54a6aeb22c396a1548946",
-      "917ff6d74b9f635c46bac0d28857206bbcc1ffe4"
+      "d6b9da100a5398e18577c55d30b83c85e9f3adbc",
+      "0ce67b61b37acccf33b9851b92095c2b8343f9a9"
     ],
-    "accepted_asset_index_note": "The asset indexes (id 34) of those republished version JSONs: a launcher keeps one 34.json, the last it downloaded, whichever version JSON it reads.",
-    "client_sha1": "e877b6a07acd633fb3bb475002175cec036e7b87",
-    "server_sha1": "33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c",
+    "client_sha1": "4c2bf9e253762186ec9d85a4583ace96caa2a82e",
+    "server_sha1": "61082a6d523bb729ae1e775a0c3c74bdee576c27",
     "java_major": 25
   },
   "vineflower": {

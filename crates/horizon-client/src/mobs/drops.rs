@@ -63,6 +63,7 @@ pub fn is_monster(s: Species) -> bool {
             | S::Enderman
             | S::Endermite
             | S::Evoker
+            | S::Frostbite
             | S::Giant
             | S::Guardian
             | S::Husk
@@ -166,7 +167,7 @@ fn zombie_family(s: Species) -> bool {
     use Species as S;
     matches!(
         s,
-        S::Zombie | S::Husk | S::Drowned | S::ZombieVillager | S::ZombifiedPiglin
+        S::Zombie | S::Husk | S::Drowned | S::Frostbite | S::ZombieVillager | S::ZombifiedPiglin
     )
 }
 fn is_raider(s: Species) -> bool {
@@ -308,6 +309,22 @@ fn slot_drop(m: &Mob, slot: &str, stack: LootStack) -> Drop {
         }
         None => Drop::Item(stack),
     }
+}
+/// `ItemStack.isBroken` as `Entity.spawnAtLocation` checks it since 26.4: a
+/// damageable stack whose damage reached its max spawns nothing (the slot is
+/// still cleared, as vanilla clears it after the null return).
+fn stack_is_broken(
+    loot: &LootData,
+    stack: &LootStack,
+    full: Option<&crate::items::ItemStack>,
+) -> bool {
+    let max = loot.max_damage(&stack.item);
+    max > 0
+        && stack.damage >= max
+        && full
+            .and_then(|s| s.data())
+            .and_then(|d| d.other("minecraft:unbreakable"))
+            .is_none()
 }
 /// `setItemSlot(slot, EMPTY)`.
 pub fn clear_slot(m: &mut Mob, slot: &str) {
@@ -559,6 +576,7 @@ pub fn die(
         }
         if let Some(stack) = slot_item(m, "mainhand")
             && !d.loot.prevents_equipment_drop(&stack)
+            && !stack_is_broken(d.loot, &stack, stored_slot_stack(m, "mainhand").as_ref())
         {
             out.push(slot_drop(m, "mainhand", stack));
             clear_slot(m, "mainhand");

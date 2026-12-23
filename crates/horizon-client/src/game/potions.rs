@@ -185,6 +185,16 @@ fn splash_distance_sqr(at: Vec3, age: u32, bounds: Aabb) -> Option<f64> {
     let d2 = potion.distance_squared_to_box(bounds.inflate(Vec3::new(margin, margin, margin)));
     (d2 < 16.0).then_some(d2)
 }
+fn sound_on_added(effect: &str) -> Option<&'static str> {
+    match effect.trim_start_matches("minecraft:") {
+        "bad_omen" => Some("minecraft:event.mob_effect.bad_omen"),
+        "trial_omen" => Some("minecraft:event.mob_effect.trial_omen"),
+        "raid_omen" => Some("minecraft:event.mob_effect.raid_omen"),
+        "freezing" => Some("minecraft:event.mob_effect.freezing"),
+        _ => None,
+    }
+}
+
 impl Game<'_> {
     /// `LivingEntity.triggerOnDeathMobEffects` (`onMobRemoved` with the reason
     /// KILLED) for what Oozing, Weaving and Wind Charged do when their bearer
@@ -456,11 +466,11 @@ impl PotionState {
         true
     }
     /// `handleSetEntityMotion` for a thrown potion. False when `id` isn't one.
-    pub(super) fn remote_thrown_motion(&mut self, id: u32, velocity: Vec3) -> bool {
+    pub(super) fn remote_thrown_motion(&mut self, id: u32, motion: super::remote::Motion) -> bool {
         let Some(t) = self.thrown.iter_mut().find(|t| t.id == id) else {
             return false;
         };
-        t.velocity = velocity;
+        motion.apply(&mut t.velocity);
         true
     }
     pub(super) fn remove_remote_thrown(&mut self, id: u32) {
@@ -826,6 +836,14 @@ impl Game<'_> {
                     && let Some(id) = self.motion.health.damage.id("minecraft:magic")
                 {
                     let _ = p.hurt(&self.motion.health, rules, id, 1.0);
+                }
+            }
+            EffectAction::Freeze => {
+                // FreezingMobEffect.applyEffectTick -> Entity.freezeForTicks(1),
+                // which asks canFreeze (not on fire, no freeze-immune wearables).
+                if p.can_freeze() {
+                    p.ticks_frozen = (p.ticks_frozen + 1)
+                        .min(crate::motion::PlayerMotion::TICKS_REQUIRED_TO_FREEZE);
                 }
             }
             EffectAction::Exhaust(amount) => {
@@ -1408,6 +1426,7 @@ impl Game<'_> {
                                 && let Some(name) = mob_effect_id(id)
                             {
                                 let new = !m.has_effect(name);
+                                let at = [m.position.x, m.position.y, m.position.z];
                                 m.add_effect_with(
                                     name,
                                     scaled(*duration),
@@ -1415,6 +1434,13 @@ impl Game<'_> {
                                     ambient.contains(id),
                                     !hidden.contains(id),
                                 );
+                                // MobEffect.onEffectAdded, as for an arrow's effects.
+                                if new
+                                    && m.has_effect(name)
+                                    && let Some(sound) = sound_on_added(name)
+                                {
+                                    self.audio.play(sound, Some(at), 1.0, 1.0);
+                                }
                                 self.mod_effect_added(name, Some(mob as i32), *amp, new);
                             }
                         }

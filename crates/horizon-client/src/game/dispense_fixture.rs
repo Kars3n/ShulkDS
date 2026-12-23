@@ -1121,6 +1121,7 @@ impl Game<'_> {
                     ..
                 } => "minecraft:spectral_arrow",
                 ProjectileKind::Arrow { .. } => "minecraft:arrow",
+                ProjectileKind::IceBall => "minecraft:ice_ball",
                 ProjectileKind::Snowball => "minecraft:snowball",
                 ProjectileKind::Egg => "minecraft:egg",
                 ProjectileKind::SmallFireball => "minecraft:small_fireball",

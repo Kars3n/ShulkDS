@@ -1017,10 +1017,10 @@ impl BlockEntityAnims {
         if let Some(w) = self.pots.get(&pos)
             && w.style.is_some()
         {
-            // extractRenderState never copies lastWobbleStyle into the render
-            // state, so DecoratedPotRenderer.submit always takes the
-            // non-POSITIVE branch (with the style's own duration).
-            anim.wobble = Some((false, w.progress(game_time, partial)));
+            anim.wobble = Some((
+                w.style == Some(WobbleStyle::Positive),
+                w.progress(game_time, partial),
+            ));
         }
         anim
     }

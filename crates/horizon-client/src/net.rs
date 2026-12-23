@@ -10,11 +10,10 @@ use crate::auth::AuthSession;
 use horizon_protocol::{
     PROTOCOL_VERSION,
     connection::{ConnReader, ConnWriter, Connection, Counters},
-    crypto::{generate_secret, offline_uuid, server_hash},
+    crypto::{OPTION_ENCRYPTION, SessionKeys, offline_uuid},
     packets::{Empty, configuration as cfg, handshake, login, play},
     registry::Dynamic,
-    rsa::RsaPublicKey,
-    servers::parse_address,
+    servers::{intention_host, parse_address},
     text::{Language, plain, translatable},
 };
 use horizon_world::nbt::{JavaString, Tag};
@@ -631,6 +630,13 @@ fn run(
         };
         let (c, host, port) = connect_tcp(&host, port, address.starts_with(FRIEND), READ_TIMEOUT)
             .map_err(Reason::plain)?;
+        let host = if address.starts_with(FRIEND) {
+            host
+        } else {
+            intention_host(address, &host, port).ok_or_else(|| {
+                Reason::keyed_arg("horizon.multiplayer.invalid_address", lang, address)
+            })?
+        };
         (host, port, c)
     };
     *shared_counters.lock().unwrap() = Some(c.reader.counters.clone());
@@ -638,7 +644,7 @@ fn run(
     c.send(
         &handshake::Serverbound::Intention(handshake::Intention {
             protocol: PROTOCOL_VERSION,
-            host: host.clone(),
+            host,
             port,
             intent: if transferred {
                 handshake::TRANSFER
@@ -659,29 +665,41 @@ fn run(
         .encode(),
     )
     .map_err(e)?;
+    let mut pending_compression = None;
+    let mut pending_keys: Option<SessionKeys> = None;
     let profile = loop {
         let (id, payload) = c.recv().map_err(e)?;
         match login::Clientbound::decode(id, &payload).map_err(e)? {
-            login::Clientbound::Compression(p) => c.set_compression(p.threshold),
+            login::Clientbound::SetupCompression(p) => pending_compression = Some(p.threshold),
             login::Clientbound::LoginFinished(p) => {
-                c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())
-                    .map_err(e)?;
+                // The keys are installed once; a second encryption bit finds none.
+                horizon_protocol::login_client::apply_connection_options(
+                    &mut c,
+                    p.options,
+                    pending_compression,
+                    pending_keys
+                        .take_if(|_| p.options & OPTION_ENCRYPTION != 0)
+                        .as_ref(),
+                    &login::Serverbound::LoginAcknowledged(Empty).encode(),
+                )
+                .map_err(e)?;
                 break p.profile;
             }
             login::Clientbound::Disconnect(p) => {
                 return Ok(Reason::component(&p.reason_json, lang));
             }
-            login::Clientbound::Hello(hello) => {
+            // ClientboundKeyPacket: the server's X25519 key and salt. The client answers with its own
+            // key and the HKDF integrity digest, then the server names the options to switch on.
+            login::Clientbound::Key(hello) => {
                 status(send, &tr(lang, "connect.authorizing"));
-                let key = RsaPublicKey::from_der(&hello.public_key)
+                let (keys, reply) = horizon_protocol::login_client::key_exchange(&hello, name)
                     .map_err(|err| Reason::plain(format!("Protocol error: {err}")))?;
-                let secret = generate_secret().map_err(e)?;
                 if hello.should_authenticate {
                     let signed_in = auth.is_some();
                     let authenticated = auth
                         .ok_or_else(|| Reason::keyed("horizon.multiplayer.not_signed_in", lang))
                         .and_then(|account| {
-                            let hash = server_hash(&hello.server_id, &secret, &hello.public_key);
+                            let hash = keys.authentication_digest();
                             // The session service's refusal: the wrapped
                             // `disconnect.loginFailedInfo` text is shown, and
                             // the inner key (the reason's own) classifies
@@ -708,15 +726,24 @@ fn run(
                     }
                 }
                 status(send, &tr(lang, "connect.encrypting"));
-                c.send(
-                    &login::Serverbound::Key(login::Key {
-                        key: key.encrypt(&secret).map_err(e)?,
-                        challenge: key.encrypt(&hello.challenge).map_err(e)?,
-                    })
-                    .encode(),
+                c.send(&login::Serverbound::Key(reply).encode())
+                    .map_err(e)?;
+                pending_keys = Some(keys);
+            }
+            // ClientboundApplyOptionsPacket: the server switches encryption on at a packet boundary.
+            login::Clientbound::ApplyOptions(p) => {
+                // The keys are installed once; a second encryption bit finds none.
+                horizon_protocol::login_client::apply_connection_options(
+                    &mut c,
+                    p.options,
+                    pending_compression,
+                    pending_keys
+                        .take_if(|_| p.options & OPTION_ENCRYPTION != 0)
+                        .as_ref(),
+                    &login::Serverbound::OptionsApplied(Empty).encode(),
                 )
                 .map_err(e)?;
-                c.enable_encryption(&secret);
+                status(send, &tr(lang, "connect.encrypting"));
             }
             login::Clientbound::CustomQuery(q) => {
                 c.send(
@@ -745,8 +772,6 @@ fn run(
         }
     };
     status(send, &tr(lang, "connect.joining"));
-    c.send(&cfg::Serverbound::ClientInformation(info).encode())
-        .map_err(e)?;
     c.send(
         &cfg::Serverbound::CustomPayload(cfg::CustomPayload {
             channel: "minecraft:brand".into(),
@@ -755,6 +780,18 @@ fn run(
         .encode(),
     )
     .map_err(e)?;
+    // 26.4 ModListPayload.createClient sends an empty map. Horizon negotiates
+    // its own shared mods on a separate channel during configuration.
+    c.send(
+        &cfg::Serverbound::CustomPayload(cfg::CustomPayload {
+            channel: "minecraft:mod_list".into(),
+            data: vec![0],
+        })
+        .encode(),
+    )
+    .map_err(e)?;
+    c.send(&cfg::Serverbound::ClientInformation(info).encode())
+        .map_err(e)?;
     let (mut reader, writer) = c.split();
     *shared_writer.lock().unwrap() = Some(writer);
     let registries = match configure(
@@ -1087,7 +1124,8 @@ pub fn load_language(resources: &std::path::Path) -> Language {
 pub fn ping(address: &str, timeout: Duration) -> Result<(serde_json::Value, u128), String> {
     use horizon_protocol::packets::status;
     let (host, port) = parse_address(address).ok_or("Invalid address")?;
-    let mut c = Connection::connect_server(&host, port, timeout).map_err(|e| e.to_string())?;
+    let (mut c, host, port) =
+        Connection::connect_server_with_address(&host, port, timeout).map_err(|e| e.to_string())?;
     c.reader
         .set_read_timeout(Some(timeout))
         .map_err(|e| e.to_string())?;
@@ -1095,7 +1133,7 @@ pub fn ping(address: &str, timeout: Duration) -> Result<(serde_json::Value, u128
     c.send(
         &handshake::Serverbound::Intention(handshake::Intention {
             protocol: PROTOCOL_VERSION,
-            host: host.clone(),
+            host: intention_host(address, &host, port).ok_or("Invalid address")?,
             port,
             intent: handshake::STATUS,
         })
@@ -1693,38 +1731,21 @@ mod tests {
                 let mut server = Connection::from_stream(stream).unwrap();
                 server.recv().unwrap(); // intention
                 server.recv().unwrap(); // profile
-                let key = horizon_protocol::rsa::RsaPrivateKey::generate(1024).unwrap();
-                let challenge = vec![1, 2, 3, 4];
+                let key = horizon_protocol::crypto::KeyExchange::generate().unwrap();
+                let public_der = key.public_key_der();
+                let salt = 42i64;
                 server
                     .send(
-                        &login::Clientbound::Hello(login::Hello {
-                            server_id: String::new(),
-                            public_key: key.public_der(),
-                            challenge: challenge.clone(),
+                        &login::Clientbound::Key(login::Key {
+                            salt,
+                            server_id: "server".into(),
+                            public_key: public_der.to_vec(),
                             should_authenticate: true,
                         })
                         .encode(),
                     )
                     .unwrap();
-                let Ok((id, body)) = server.recv() else {
-                    return false;
-                };
-                let login::Serverbound::Key(reply) = login::Serverbound::decode(id, &body).unwrap()
-                else {
-                    panic!("client did not send encryption reply")
-                };
-                assert_eq!(key.decrypt(&reply.challenge).unwrap(), challenge);
-                let secret: [u8; 16] = key.decrypt(&reply.key).unwrap().try_into().unwrap();
-                server.enable_encryption(&secret);
-                server
-                    .send(
-                        &login::Clientbound::Disconnect(login::Disconnect {
-                            reason_json: r#"{"text":"LAN fixture accepted"}"#.into(),
-                        })
-                        .encode(),
-                    )
-                    .unwrap();
-                true
+                server.recv().is_ok()
             });
             let address = format!("127.0.0.1:{port}");
             let connect = if lan {

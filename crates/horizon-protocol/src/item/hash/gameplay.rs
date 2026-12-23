@@ -3,6 +3,7 @@
 //! the codec form. See [`super::raw`] for the rest.
 use super::*;
 use crate::buf::Reader;
+use crate::item::component;
 use horizon_world::snbt_text::to_snbt;
 
 const USE_ANIMATION: [&str; 12] = [
@@ -78,11 +79,9 @@ fn list<T>(r: &mut Reader, mut element: impl FnMut(&mut Reader) -> Option<T>) ->
     Some(out)
 }
 
-/// A `SoundEvent` holder: the codec form and, for a reference, its name (what a
-/// field default compares against).
+/// A `SoundEvent` holder in its codec form.
 pub(super) struct Sound {
     pub(super) code: HashCode,
-    name: Option<String>,
 }
 /// `SoundEvent.STREAM_CODEC`: 0 and the event itself (`DIRECT_CODEC`: `sound_id`
 /// and an optional `range`), or the registry id plus one.
@@ -96,24 +95,14 @@ pub(super) fn sound(r: &mut Reader, names: &dyn Names) -> Option<Sound> {
                     .field("sound_id", id)
                     .optional("range", range.map(HashOps::create_f32))
                     .build(),
-                name: None,
             })
         }
         id => {
-            let name = names.name("minecraft:sound_event", id - 1)?;
+            let name = names.name("minecraft:sound_event", id.wrapping_sub(1))?;
             Some(Sound {
                 code: string(&name),
-                name: Some(name),
             })
         }
-    }
-}
-/// `SoundEvent.CODEC.optionalFieldOf(name, default)`.
-fn sound_or(rec: RecordHash, name: &str, s: Sound, default: &str) -> RecordHash {
-    if s.name.as_deref() == Some(default) {
-        rec
-    } else {
-        rec.field(name, s.code)
     }
 }
 /// `ByteBufCodecs.holderSet`: 0 and a tag, or the size plus one and the ids.
@@ -314,14 +303,14 @@ fn block_predicate(r: &mut Reader, names: &dyn Names) -> Option<HashCode> {
 pub(super) fn code(kind: i32, r: &mut Reader, names: &dyn Names) -> Option<HashCode> {
     Some(match kind {
         // UseEffects: canSprint, interactVibrations, speedMultiplier.
-        5 => {
+        component::USE_EFFECTS => {
             let (sprint, vibrations, speed) = (boolean(r)?, boolean(r)?, float(r)?);
             let rec = bool_or(RecordHash::new(), "can_sprint", sprint, false);
             let rec = bool_or(rec, "interact_vibrations", vibrations, true);
             float_or(rec, "speed_multiplier", speed, 0.2).build()
         }
         // ItemAttributeModifiers: attribute, modifier, slot, display.
-        16 => HashOps::create_list(list(r, |r| {
+        component::ATTRIBUTE_MODIFIERS => HashOps::create_list(list(r, |r| {
             let attribute = holder("minecraft:attribute", names, r)?;
             let id = ident(r)?;
             let amount = r.f64().ok()?;
@@ -353,7 +342,7 @@ pub(super) fn code(kind: i32, r: &mut Reader, names: &dyn Names) -> Option<HashC
             )
         })?),
         // FoodProperties.DIRECT_CODEC: nutrition, saturation, canAlwaysEat.
-        23 => {
+        component::FOOD => {
             let nutrition = int(r)?;
             let saturation = float(r)?;
             bool_or(
@@ -367,10 +356,10 @@ pub(super) fn code(kind: i32, r: &mut Reader, names: &dyn Names) -> Option<HashC
             .build()
         }
         // Consumable: consumeSeconds, animation, sound, hasConsumeParticles, effects.
-        24 => {
+        component::CONSUMABLE => {
             let seconds = float(r)?;
             let animation = int(r)?;
-            let snd = sound(r, names)?;
+            let snd = optional(r, |r| sound(r, names))?;
             let particles = boolean(r)?;
             let effects = list(r, |r| consume_effect(r, names))?;
             let rec = float_or(RecordHash::new(), "consume_seconds", seconds, 1.6);
@@ -381,7 +370,8 @@ pub(super) fn code(kind: i32, r: &mut Reader, names: &dyn Names) -> Option<HashC
                 1,
                 pick(&USE_ANIMATION, animation)?,
             );
-            let rec = sound_or(rec, "sound", snd, "minecraft:entity.generic.eat");
+            // 26.4's `optionalFieldOf("sound")` has no default: a sound there is always written.
+            let rec = rec.optional("sound", snd.map(|s| s.code));
             let rec = bool_or(rec, "has_consume_particles", particles, true);
             if effects.is_empty() {
                 rec
@@ -391,7 +381,7 @@ pub(super) fn code(kind: i32, r: &mut Reader, names: &dyn Names) -> Option<HashC
             .build()
         }
         // UseCooldown: seconds, cooldownGroup.
-        26 => {
+        component::USE_COOLDOWN => {
             let seconds = float(r)?;
             RecordHash::new()
                 .field("seconds", HashOps::create_f32(seconds))
@@ -399,14 +389,14 @@ pub(super) fn code(kind: i32, r: &mut Reader, names: &dyn Names) -> Option<HashC
                 .build()
         }
         // DamageResistant, Repairable: a holder set.
-        27 => RecordHash::new()
+        component::DAMAGE_RESISTANT => RecordHash::new()
             .field("types", holder_set("minecraft:damage_type", names, r)?)
             .build(),
-        33 => RecordHash::new()
+        component::REPAIRABLE => RecordHash::new()
             .field("items", holder_set("minecraft:item", names, r)?)
             .build(),
         // Tool: rules, defaultMiningSpeed, damagePerBlock, canDestroyBlocksInCreative.
-        28 => {
+        component::TOOL => {
             let rules = list(r, |r| {
                 let blocks = holder_set("minecraft:block", names, r)?;
                 let speed = optional(r, float)?;
@@ -426,7 +416,7 @@ pub(super) fn code(kind: i32, r: &mut Reader, names: &dyn Names) -> Option<HashC
             bool_or(rec, "can_destroy_blocks_in_creative", creative, true).build()
         }
         // Weapon: itemDamagePerAttack, disableBlockingForSeconds.
-        29 => {
+        component::WEAPON => {
             let damage = int(r)?;
             let seconds = float(r)?;
             float_or(
@@ -438,9 +428,9 @@ pub(super) fn code(kind: i32, r: &mut Reader, names: &dyn Names) -> Option<HashC
             .build()
         }
         // Equippable.
-        32 => {
+        component::EQUIPPABLE => {
             let slot = pick(&SLOT, int(r)?)?;
-            let equip = sound(r, names)?;
+            let equip = optional(r, |r| sound(r, names))?;
             let asset = optional(r, ident)?;
             let overlay = optional(r, ident)?;
             let entities = optional(r, |r| holder_set("minecraft:entity_type", names, r))?;
@@ -451,32 +441,24 @@ pub(super) fn code(kind: i32, r: &mut Reader, names: &dyn Names) -> Option<HashC
                 boolean(r)?,
                 boolean(r)?,
             ];
-            let shearing = sound(r, names)?;
+            let shearing = optional(r, |r| sound(r, names))?;
             let rec = RecordHash::new().field("slot", slot);
-            let rec = sound_or(
-                rec,
-                "equip_sound",
-                equip,
-                "minecraft:item.armor.equip_generic",
-            )
-            .optional("asset_id", asset)
-            .optional("camera_overlay", overlay)
-            .optional("allowed_entities", entities);
+            // 26.4's sounds are optional fields without a default, written whenever present.
+            let rec = rec
+                .optional("equip_sound", equip.map(|s| s.code))
+                .optional("asset_id", asset)
+                .optional("camera_overlay", overlay)
+                .optional("allowed_entities", entities);
             let rec = bool_or(rec, "dispensable", flags[0], true);
             let rec = bool_or(rec, "swappable", flags[1], true);
             let rec = bool_or(rec, "damage_on_hurt", flags[2], true);
             let rec = bool_or(rec, "equip_on_interact", flags[3], false);
             let rec = bool_or(rec, "can_be_sheared", flags[4], false);
-            sound_or(
-                rec,
-                "shearing_sound",
-                shearing,
-                "minecraft:item.shears.snip",
-            )
-            .build()
+            rec.optional("shearing_sound", shearing.map(|s| s.code))
+                .build()
         }
         // DeathProtection: deathEffects.
-        36 => {
+        component::DEATH_PROTECTION => {
             let effects = list(r, |r| consume_effect(r, names))?;
             if effects.is_empty() {
                 RecordHash::new()
@@ -486,7 +468,7 @@ pub(super) fn code(kind: i32, r: &mut Reader, names: &dyn Names) -> Option<HashC
             .build()
         }
         // BlocksAttacks.
-        37 => {
+        component::BLOCKS_ATTACKS => {
             let delay = float(r)?;
             let scale = float(r)?;
             let reductions = list(r, |r| {
@@ -540,7 +522,7 @@ pub(super) fn code(kind: i32, r: &mut Reader, names: &dyn Names) -> Option<HashC
                 .build()
         }
         // PiercingWeapon: dealsKnockback, dismounts, sound, hitSound.
-        38 => {
+        component::PIERCING_WEAPON => {
             let (knockback, dismounts) = (boolean(r)?, boolean(r)?);
             let snd = optional(r, |r| sound(r, names))?;
             let hit = optional(r, |r| sound(r, names))?;
@@ -555,7 +537,7 @@ pub(super) fn code(kind: i32, r: &mut Reader, names: &dyn Names) -> Option<HashC
             .build()
         }
         // KineticWeapon.
-        39 => {
+        component::KINETIC_WEAPON => {
             let (cooldown, delay) = (int(r)?, int(r)?);
             let dismount = optional(r, kinetic_condition)?;
             let knockback = optional(r, kinetic_condition)?;
@@ -574,29 +556,36 @@ pub(super) fn code(kind: i32, r: &mut Reader, names: &dyn Names) -> Option<HashC
                 .optional("hit_sound", hit.map(|s| s.code))
                 .build()
         }
-        40 | 41 => swing(r)?,
+        component::ATTACK_ANIMATION | component::INTERACT_ANIMATION => swing(r)?,
         // `JukeboxSong.CODEC` is a `RegistryFixedCodec`: a direct song cannot be
         // encoded (vanilla's client would throw), so only a reference hashes.
-        66 => match int(r)? {
+        component::JUKEBOX_PLAYABLE => match int(r)? {
             0 => return None,
             id => entry(names, "minecraft:jukebox_song", id - 1)?,
         },
-        67 => holder_set("minecraft:banner_pattern", names, r)?,
-        83 => sound(r, names)?.code,
-        84 => RecordHash::new()
+        component::PROVIDES_BANNER_PATTERNS => holder_set("minecraft:banner_pattern", names, r)?,
+        component::BREAK_SOUND => sound(r, names)?.code,
+        component::COMPOSTABLE => RecordHash::new()
             .field("layers", resolvable(r, fixed_int)?)
             .build(),
         // CookingFuel (burnTime, speedMultiplier), BrewingFuel (uses, speedMultiplier).
-        85 | 86 => {
+        component::COOKING_FUEL | component::BREWING_FUEL => {
             let first = resolvable(r, fixed_int)?;
             let speed = resolvable(r, fixed_float)?;
             RecordHash::new()
-                .field(if kind == 85 { "burn_time" } else { "uses" }, first)
+                .field(
+                    if kind == component::COOKING_FUEL {
+                        "burn_time"
+                    } else {
+                        "uses"
+                    },
+                    first,
+                )
                 .field("speed_multiplier", speed)
                 .build()
         }
         // MobVisibility: targetingEntityTypes, visibility.
-        87 => {
+        component::MOB_VISIBILITY => {
             let types = holder_set("minecraft:entity_type", names, r)?;
             RecordHash::new()
                 .field("targeting_entity_types", types)
@@ -605,7 +594,7 @@ pub(super) fn code(kind: i32, r: &mut Reader, names: &dyn Names) -> Option<HashC
         }
         // AdventureModePredicate (can_place_on, can_break): `compactListCodec`
         // writes one predicate as itself and `nonEmptyList` refuses none.
-        14 | 15 => {
+        component::CAN_PLACE_ON | component::CAN_BREAK => {
             let mut predicates = list(r, |r| block_predicate(r, names))?;
             match predicates.len() {
                 0 => return None,
@@ -614,7 +603,7 @@ pub(super) fn code(kind: i32, r: &mut Reader, names: &dyn Names) -> Option<HashC
             }
         }
         // UseRemainder: one template.
-        25 => super::raw::template_code(r, names)?,
+        component::USE_REMAINDER => super::raw::template_code(r, names)?,
         _ => return None,
     })
 }

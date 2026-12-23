@@ -139,21 +139,32 @@ pub enum PreLightChunkStage {
     Empty,
     StructureStarts,
     StructureReferences,
+    NoiseBiomes,
     Biomes,
     Terrain,
     Features,
 }
 impl PreLightChunkStage {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Empty,
         Self::StructureStarts,
         Self::StructureReferences,
+        Self::NoiseBiomes,
         Self::Biomes,
         Self::Terrain,
         Self::Features,
     ];
     pub fn status(self) -> crate::chunk_status::ChunkStatus {
-        crate::chunk_status::ChunkStatus::ALL[self as usize]
+        use crate::chunk_status::ChunkStatus;
+        match self {
+            Self::Empty => ChunkStatus::Empty,
+            Self::StructureStarts => ChunkStatus::StructureStarts,
+            Self::StructureReferences => ChunkStatus::StructureReferences,
+            Self::NoiseBiomes => ChunkStatus::NoiseBiomes,
+            Self::Biomes => ChunkStatus::Biomes,
+            Self::Terrain => ChunkStatus::Terrain,
+            Self::Features => ChunkStatus::Features,
+        }
     }
     pub fn name(self) -> &'static str {
         self.status().name().strip_prefix("minecraft:").unwrap()
@@ -315,6 +326,10 @@ impl<'r, B: TerrainBlockStates> TerrainChunk<'r, B> {
     pub fn block_properties(&self, state: BlockStateId) -> B::State {
         self.blocks.properties.heightmap_state(state)
     }
+    /// The chunk's default air state (`Blocks.AIR.defaultBlockState`).
+    pub fn air_state(&self) -> BlockStateId {
+        self.blocks.air
+    }
     pub fn same_block(&self, left: BlockStateId, right: BlockStateId) -> bool {
         self.blocks
             .registry
@@ -334,24 +349,33 @@ impl<'r, B: TerrainBlockStates> TerrainChunk<'r, B> {
                 self.stage.status().max(data.target_status())
             })
     }
-    /// Changing status alone does not prime or clear any heightmaps. Native
-    /// persisted-status assignment also permits earlier statuses. Reaching an
-    /// installed upgrade target clears its metadata; save-dirty tracking is separate.
+    /// Changing status alone does not prime or clear any heightmaps, and does
+    /// not clear installed upgrade metadata: 26.4's persisted-status assignment
+    /// is a plain store. Completion cleanup lives in
+    /// [`Self::update_retro_gen_status`], as in vanilla scheduling.
     pub fn set_generation_stage(&mut self, stage: PreLightChunkStage) {
         self.stage = stage;
-        if self
-            .below_zero_retrogen
-            .as_ref()
-            .is_some_and(|data| stage.status() >= data.target_status())
-        {
+    }
+    /// `ProtoChunk.updateRetroGenStatus`: advance a status through the upgrade
+    /// target, clearing the metadata once the target is reached.
+    pub fn update_retro_gen_status(
+        &mut self,
+        status: crate::chunk_status::ChunkStatus,
+    ) -> crate::chunk_status::ChunkStatus {
+        let Some(data) = self.below_zero_retrogen.as_ref() else {
+            return status;
+        };
+        let next = data.next_status(status);
+        if next >= data.target_status() {
             self.below_zero_retrogen = None;
         }
+        next
     }
     pub fn below_zero_retrogen(&self) -> Option<&crate::retrogen::BelowZeroRetrogen> {
         self.below_zero_retrogen.as_ref()
     }
     /// Installation alone does not compare the target with the current status.
-    /// A subsequent persisted-stage assignment performs completion cleanup.
+    /// Completion cleanup happens in [`Self::update_retro_gen_status`].
     pub fn set_below_zero_retrogen(&mut self, data: Option<crate::retrogen::BelowZeroRetrogen>) {
         self.below_zero_retrogen = data;
     }
@@ -500,6 +524,18 @@ impl<'r, B: TerrainBlockStates> TerrainChunk<'r, B> {
                 .expect("validated chunk range")
         })
     }
+    /// Forget the given heightmaps: the next read primes them again from the
+    /// blocks then present. The noise terrain fill writes sections directly,
+    /// so its worldgen (`*_WG`) maps are dropped at the end of the terrain
+    /// stage: vanilla primes them lazily, on the first decoration query, over
+    /// every block placed by then (ChunkAccess.getHeightmap). A superflat
+    /// world's layers go through `setBlockState` instead, which maintains the
+    /// `*_WG` maps during the terrain stage, so they are not dropped.
+    pub fn drop_heightmaps(&mut self, kinds: &[HeightmapType]) {
+        for &kind in kinds {
+            self.heightmaps[kind as usize] = None;
+        }
+    }
     /// Section write only. The caller chooses which generation-stage maps to update.
     pub fn set_block_raw(
         &mut self,
@@ -618,7 +654,9 @@ impl<'r, B: TerrainBlockStates> TerrainChunk<'r, B> {
     }
 }
 
-/// Evaluate final density in bulk before writes, then visit Z/X/descending Y.
+/// Evaluate final density in bulk before writes, then visit X/Z/descending Y,
+/// matching 26.4 `ChunkTerrainBuilder.fillChunk`/`fillColumn` (also the order
+/// in which fluid cells are marked for post-processing).
 /// The aquifer and final density must share this already prepared sampler context.
 /// Failures retain earlier writes and aquifer/cache state; there is no rollback.
 /// Regular gameplay only: developer preliminary-surface markers are not applied.
@@ -683,11 +721,11 @@ fn fill_noise_inner<B: TerrainBlockStates>(
             .heightmap_state(default_block)
             .has_fluid();
     const MAPS: [HeightmapType; 2] = [HeightmapType::OceanFloorWg, HeightmapType::WorldSurfaceWg];
-    for z in 0..sz {
-        let world_z = bz.wrapping_add(z as i32);
-        for x in 0..sx {
-            let world_x = bx.wrapping_add(x as i32);
-            let col_base = (x + z * sx) * sy;
+    for x in 0..sx {
+        let world_x = bx.wrapping_add(x as i32);
+        for z in 0..sz {
+            let world_z = bz.wrapping_add(z as i32);
+            let col_base = (z + x * sz) * sy;
             let col_density = &density[col_base..col_base + sy];
             // Heightmap updates at or below first-available - 2 are no-ops. In a
             // top-down vertical sweep, once an opaque block updates first-available
@@ -737,19 +775,22 @@ fn fill_noise_inner<B: TerrainBlockStates>(
                 if solid {
                     aquifer.note_skipped();
                 }
-                let state = if solid {
-                    default_block
+                let (state, from_aquifer) = if solid {
+                    (default_block, false)
                 } else if air_above.is_some_and(|limit| world_y > limit) {
                     aquifer.note_skipped();
                     continue;
                 } else {
-                    aquifer
-                        .compute_substance(context, [world_x, world_y, world_z], f64::from(value))?
-                        .unwrap_or(default_block)
+                    match aquifer.compute_substance(
+                        context,
+                        [world_x, world_y, world_z],
+                        f64::from(value),
+                    )? {
+                        Some(state) if state == chunk.blocks.air => continue,
+                        Some(state) => (state, true),
+                        None => (default_block, false),
+                    }
                 };
-                if state == chunk.blocks.air {
-                    continue;
-                }
                 chunk.set_block_raw(x as i32, world_y, z as i32, state)?;
                 for (kind, bound) in MAPS.into_iter().zip(&mut bounds) {
                     if matches!(bound, Ok(current) if world_y <= *current) {
@@ -762,9 +803,12 @@ fn fill_noise_inner<B: TerrainBlockStates>(
                         .first_available(x as i32, z as i32)
                         .map(|first| first.wrapping_sub(2));
                 }
-                if aquifer.should_schedule_fluid_update()
-                    && chunk.blocks.properties.heightmap_state(state).has_fluid()
-                {
+                let mark = if from_aquifer {
+                    aquifer.should_schedule_fluid_update()
+                } else {
+                    chunk.blocks.properties.heightmap_state(state).has_fluid()
+                };
+                if mark {
                     chunk.mark_postprocessing(world_x, world_y, world_z);
                 }
             }
@@ -934,6 +978,55 @@ mod tests {
                 assert_eq!(world_surface.first_available(x, z).unwrap(), 320);
             }
         }
+    }
+
+    /// Vanilla primes the `*_WG` heightmaps lazily, on the first decoration
+    /// query, over the blocks present then (ChunkAccess.getHeightmap), so a
+    /// block written during decoration before that query raises the map.
+    /// Dropping the maps at the terrain stage boundary gives that snapshot:
+    /// a re-prime after a later write sees the write, a stale primed map
+    /// does not.
+    #[test]
+    fn dropped_wg_heightmap_reprimes_from_current_blocks() {
+        let registry = test_registry();
+        let mut chunk =
+            TerrainChunk::new(ChunkPos::new(0, 0), -64, 384, &registry, Properties).unwrap();
+        chunk.set_block_raw(3, 10, 3, BlockStateId(2)).unwrap();
+        chunk
+            .prime_heightmaps(&[HeightmapType::WorldSurfaceWg, HeightmapType::MotionBlocking])
+            .unwrap();
+        assert_eq!(
+            chunk
+                .heightmap(HeightmapType::WorldSurfaceWg)
+                .unwrap()
+                .first_available(3, 3)
+                .unwrap(),
+            11
+        );
+        chunk.set_block_raw(3, 20, 3, BlockStateId(2)).unwrap();
+        // The primed map is a snapshot: the later write is invisible to it.
+        assert_eq!(
+            chunk
+                .heightmap(HeightmapType::WorldSurfaceWg)
+                .unwrap()
+                .first_available(3, 3)
+                .unwrap(),
+            11
+        );
+        chunk.drop_heightmaps(&[HeightmapType::WorldSurfaceWg]);
+        assert!(chunk.heightmap(HeightmapType::WorldSurfaceWg).is_none());
+        assert!(chunk.heightmap(HeightmapType::MotionBlocking).is_some());
+        chunk
+            .prime_heightmaps(&[HeightmapType::WorldSurfaceWg])
+            .unwrap();
+        assert_eq!(
+            chunk
+                .heightmap(HeightmapType::WorldSurfaceWg)
+                .unwrap()
+                .first_available(3, 3)
+                .unwrap(),
+            21
+        );
     }
 
     #[test]

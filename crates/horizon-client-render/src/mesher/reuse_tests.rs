@@ -109,13 +109,13 @@ fn padded_fill_reads_every_neighbour_and_its_light_like_chunk_reads() {
 /// With a shader pack lighting the faces, every face of a lone stone block has one colour; the
 /// game's face shading (up 1.0, down 0.5, north/south 0.8, east/west 0.6) is left to the pack.
 #[test]
-#[ignore = "requires prepared 26.3 resources (HORIZON_MESH_TEST_RESOURCES or .local/horizon-client/26.3)"]
+#[ignore = "requires prepared 26.4 resources (HORIZON_MESH_TEST_RESOURCES or .local/horizon-client/26.4)"]
 fn a_shader_pack_lights_the_faces_itself() {
     let root = std::env::var_os("HORIZON_MESH_TEST_RESOURCES")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../.local/horizon-client/26.3")
+                .join("../../.local/horizon-client/26.4")
         });
     let assets = Assets::load(&root).unwrap();
     let facts = BlockFacts::load(&root, assets.registry).unwrap();
@@ -160,13 +160,13 @@ fn a_shader_pack_lights_the_faces_itself() {
 }
 
 #[test]
-#[ignore = "requires prepared 26.3 resources (HORIZON_MESH_TEST_RESOURCES or .local/horizon-client/26.3)"]
+#[ignore = "requires prepared 26.4 resources (HORIZON_MESH_TEST_RESOURCES or .local/horizon-client/26.4)"]
 fn separate_ao_passes_ao_in_alpha_without_darkening_rgb() {
     let root = std::env::var_os("HORIZON_MESH_TEST_RESOURCES")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../.local/horizon-client/26.3")
+                .join("../../.local/horizon-client/26.4")
         });
     let assets = Assets::load(&root).unwrap();
     let facts = BlockFacts::load(&root, assets.registry).unwrap();
@@ -208,13 +208,13 @@ fn separate_ao_passes_ao_in_alpha_without_darkening_rgb() {
 }
 
 #[test]
-#[ignore = "requires prepared 26.3 resources (HORIZON_MESH_TEST_RESOURCES or .local/horizon-client/26.3)"]
+#[ignore = "requires prepared 26.4 resources (HORIZON_MESH_TEST_RESOURCES or .local/horizon-client/26.4)"]
 fn reused_mesh_matches_fresh_geometry_across_sections_and_resource_reload() {
     let root = std::env::var_os("HORIZON_MESH_TEST_RESOURCES")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../.local/horizon-client/26.3")
+                .join("../../.local/horizon-client/26.4")
         });
     let assets = Assets::load(&root).unwrap();
     let facts = BlockFacts::load(&root, assets.registry).unwrap();

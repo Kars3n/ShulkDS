@@ -1,5 +1,14 @@
 # Third-party notices
 
+## Horizon Minecraft 26.4 update
+
+The Minecraft 26.4 changes adapt [Horizon commit fdbb47cf](https://github.com/horizon-rust/horizon/commit/fdbb47cf967baeb810516332a19c79716f27cc39)
+by the Horizon Team and contributors, licensed under [LGPL-3.0-or-later](https://github.com/horizon-rust/horizon/blob/fdbb47cf967baeb810516332a19c79716f27cc39/README.md).
+On 2026-12-22 the protocol, world generation, save, client, resource and exporter
+changes were adapted to ShulkDS's existing engine and Android setup.
+The license texts are included in [LGPL-3.0.txt](licenses/LGPL-3.0.txt) and
+[GPL-3.0.txt](licenses/GPL-3.0.txt).
+
 ## wgpu-hal
 
 `third_party/wgpu-hal` is [wgpu-hal](https://github.com/gfx-rs/wgpu) 30.0.1 by the gfx-rs

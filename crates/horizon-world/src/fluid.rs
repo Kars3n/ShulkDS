@@ -24,6 +24,26 @@ impl FluidKind {
         Self::FlowingLava,
         Self::Lava,
     ];
+    pub const REGISTRY: [Self; 3] = [Self::Empty, Self::Water, Self::Lava];
+    /// Its id in 26.4's registry ([`Self::REGISTRY`]), the flowing kinds sharing their fluid's;
+    pub const fn registry_id(self) -> Option<u8> {
+        match self {
+            Self::Empty => Some(0),
+            Self::Water | Self::FlowingWater => Some(1),
+            Self::Lava | Self::FlowingLava => Some(2),
+        }
+    }
+    /// The kind a 26.4 registry id names, flowing unless `source`.
+    pub const fn from_registry_id(id: u8, source: bool) -> Option<Self> {
+        Some(match (id, source) {
+            (0, _) => Self::Empty,
+            (1, true) => Self::Water,
+            (1, false) => Self::FlowingWater,
+            (2, true) => Self::Lava,
+            (2, false) => Self::FlowingLava,
+            _ => return None,
+        })
+    }
     pub const fn name(self) -> &'static str {
         match self {
             Self::Empty => "minecraft:empty",
@@ -50,8 +70,16 @@ impl FluidKind {
                 )
         )
     }
+    /// Ticks and tags use the registry holder shared by source and flowing levels.
+    pub const fn tick_type_id(self) -> u32 {
+        match self {
+            Self::FlowingWater => Self::Water as u32,
+            Self::FlowingLava => Self::Lava as u32,
+            _ => self as u32,
+        }
+    }
     pub const fn mask(self) -> u8 {
-        1 << self as u8
+        1 << self.tick_type_id()
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,8 +106,10 @@ impl FluidState {
                 namespace
             }
         );
-        let kind =
-            FluidKind::from_name(&name).ok_or_else(|| invalid("unknown fluid identifier"))?;
+        // 26.4's registry has no flowing_water or flowing_lava (FluidKind::REGISTRY): those names are unknown.
+        let kind = FluidKind::from_name(&name)
+            .filter(|kind| !matches!(kind, FluidKind::FlowingWater | FluidKind::FlowingLava))
+            .ok_or_else(|| invalid("unknown fluid identifier"))?;
         if kind == FluidKind::Empty {
             return Ok(Self::EMPTY);
         }
@@ -87,42 +117,56 @@ impl FluidState {
         let mut state = Self {
             kind,
             amount: if flowing { 1 } else { 8 },
-            falling: true,
+            falling: false,
         };
+        let mut source = None;
         if let Some(properties) = value
             .get("properties")
             .and_then(serde_json::Value::as_object)
         {
-            if let Some(value) = properties
-                .get("falling")
+            // 26.4 says whether it is a source (FlowingFluid.SOURCE), "true" or "false" exactly; any other
+            // value, and 26.3's falling, leave the default.
+            source = properties
+                .get("source")
                 .and_then(serde_json::Value::as_str)
+                .and_then(|v| match v {
+                    "true" => Some(true),
+                    "false" => Some(false),
+                    _ => None,
+                });
+            if source == Some(false) {
+                state.kind = match state.kind {
+                    FluidKind::Water => FluidKind::FlowingWater,
+                    FluidKind::Lava => FluidKind::FlowingLava,
+                    other => other,
+                };
+            }
+            if let Some(value) = properties
+                .get("level")
+                .and_then(serde_json::Value::as_str)
+                .and_then(crate::registry::java_integer)
+                .filter(|v| (1..=8).contains(v))
             {
-                match value {
-                    "true" => state.falling = true,
-                    "false" => state.falling = false,
-                    _ => {}
-                }
+                state.amount = value as u8;
             }
-            if flowing {
-                if let Some(value) = properties
-                    .get("level")
-                    .and_then(serde_json::Value::as_str)
-                    .and_then(crate::registry::java_integer)
-                    .filter(|v| (1..=8).contains(v))
-                {
-                    state.amount = value as u8;
-                }
-            }
+        }
+        // FlowingFluid.isFalling in 26.4: a flowing fluid at the full level falls.
+        if source == Some(false) {
+            state.falling = state.amount == 8;
         }
         Ok(state)
     }
     pub fn to_json(self) -> io::Result<String> {
-        let mut value = serde_json::json!({"id": self.kind.name()});
+        // 26.4 keeps water and lava as one registry entry each; source/level say whether it flows.
+        let id = match self.kind {
+            FluidKind::FlowingWater => "minecraft:water",
+            FluidKind::FlowingLava => "minecraft:lava",
+            _ => self.kind.name(),
+        };
+        let mut value = serde_json::json!({"id": id});
         if self.kind != FluidKind::Empty {
-            let mut properties = serde_json::json!({"falling": self.falling.to_string()});
-            if !self.is_source() {
-                properties["level"] = self.amount.to_string().into();
-            }
+            let mut properties = serde_json::json!({"source": self.is_source().to_string()});
+            properties["level"] = self.amount.to_string().into();
             value["properties"] = properties;
         }
         serde_json::to_string(&value).map_err(|e| invalid(e.to_string()))
@@ -230,24 +274,8 @@ impl FluidState {
             return Ok(Self::WATER);
         }
         match state.properties.get("waterlogged").map(String::as_str) {
-            Some("true") => {
-                // The pinned copper-grate blocks use falling source water.
-                let falling = matches!(
-                    state.name.as_str(),
-                    "minecraft:copper_grate"
-                        | "minecraft:exposed_copper_grate"
-                        | "minecraft:weathered_copper_grate"
-                        | "minecraft:oxidized_copper_grate"
-                        | "minecraft:waxed_copper_grate"
-                        | "minecraft:waxed_exposed_copper_grate"
-                        | "minecraft:waxed_weathered_copper_grate"
-                        | "minecraft:waxed_oxidized_copper_grate"
-                );
-                Ok(Self {
-                    falling,
-                    ..Self::WATER
-                })
-            }
+            // 26.4's copper grates hold plain source water too (26.3's fell); a source never falls.
+            Some("true") => Ok(Self::WATER),
             None | Some("false") => Ok(Self::EMPTY),
             _ => Err(invalid("invalid waterlogged block property")),
         }

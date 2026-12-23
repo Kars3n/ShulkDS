@@ -19,7 +19,8 @@ impl std::fmt::Display for DensityError {
 }
 impl std::error::Error for DensityError {}
 
-/// A bounded strided density volume. The flat layout is Z, X, Y (Y innermost).
+/// A bounded strided density volume. The flat layout is X, Z, Y (Y innermost),
+/// matching vanilla 26.4's `DensityVolume.indexUnchecked` (`y + (z + x * sizeZ) * sizeY`).
 /// Block coordinate multiplication and addition retain Java's i32 wrapping.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DensityVolume {
@@ -62,13 +63,13 @@ impl DensityVolume {
         self.size
     }
     pub fn maximum(self) -> [i32; 3] {
-        std::array::from_fn(|axis| self.coordinate(axis, self.sizes[axis]).wrapping_sub(1))
+        std::array::from_fn(|axis| self.coordinate(axis, self.sizes[axis] - 1))
     }
     pub fn index(self, position: [usize; 3]) -> Option<usize> {
         if (0..3).any(|i| position[i] >= self.sizes[i]) {
             return None;
         }
-        Some(position[1] + (position[0] + position[2] * self.sizes[0]) * self.sizes[1])
+        Some(position[1] + (position[2] + position[0] * self.sizes[2]) * self.sizes[1])
     }
     pub fn block(self, axis: Axis, index: usize) -> Option<i32> {
         let axis = axis as usize;
@@ -88,7 +89,7 @@ impl DensityVolume {
             (relative[i] / self.steps[i]) as usize
         }))
     }
-    pub(super) fn coordinate(self, axis: usize, index: usize) -> i32 {
+    pub(crate) fn coordinate(self, axis: usize, index: usize) -> i32 {
         self.minimum[axis].wrapping_add((index as i32).wrapping_mul(self.steps[axis]))
     }
 }

@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{registry::BlockStateId, worldgen::DecodeError};
 use horizon_core::{
-    density::DensitySampler,
+    density::{DensitySampler, SamplerContext},
     position::BlockPos,
     random::{PositionalRandom, RandomSource},
 };
@@ -368,6 +368,11 @@ where
     }
 }
 impl<R: RandomSource, T: MaterialSurfaceQueries> MaterialConditions<R, MaterialDensitySources<T>> {
+    /// The shared sampler context the density bindings sample through, for
+    /// callers that interleave aquifer queries with rule evaluation.
+    pub fn sampler_context_mut(&mut self) -> &mut SamplerContext {
+        self.context.surface.sampler_context_mut()
+    }
     /// Re-target the per-cell density bindings for a reused worker.
     pub fn retarget_surface_densities(&mut self, position: [i32; 3]) -> Result<(), DecodeError> {
         self.context.surface.retarget(position)

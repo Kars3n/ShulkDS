@@ -1615,7 +1615,7 @@ impl Game<'_> {
         let path = super::stats::player_json(&self.world_root, "advancements", uuid);
         let json = guest
             .advancements
-            .to_json(&self.adv.tree, horizon_world::DATA_VERSION);
+            .to_json(&self.adv.tree, horizon_world::WORLD_DATA_VERSION);
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }

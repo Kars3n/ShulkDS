@@ -15,6 +15,13 @@ pub trait PlayerHurtWorld: HurtWorld {
         s: &mut HurtState<Self::Source>,
     ) -> Result<bool, Self::Error>;
     fn difficulty(&mut self, s: &mut HurtState<Self::Source>) -> Result<Difficulty, Self::Error>;
+    /// 26.4 `Player.hurtServer`: at zero (post-scaling) damage the hit is
+    /// refused unless `DamageSource.getWeaponItem` is present and in
+    /// `#minecraft:knocks_back_players_even_with_zero_damage`.
+    fn weapon_knocks_back_on_zero_hit(
+        &mut self,
+        s: &mut HurtState<Self::Source>,
+    ) -> Result<bool, Self::Error>;
 }
 fn min(a: f32, b: f32) -> f32 {
     if a.is_nan() || b.is_nan() {

@@ -59,6 +59,11 @@ impl From<TerrainError> for SurfaceError {
         Self::Terrain(e)
     }
 }
+impl From<crate::worldgen::aquifer::AquiferError> for SurfaceError {
+    fn from(e: crate::worldgen::aquifer::AquiferError) -> Self {
+        Self::Terrain(TerrainError::from(e))
+    }
+}
 impl From<MaterialRuleError> for SurfaceError {
     fn from(e: MaterialRuleError) -> Self {
         Self::Rule(e)
@@ -155,6 +160,15 @@ impl<B: TerrainBlockStates> MaterialColumn for Column<'_, '_, B> {
     }
     fn same_block(&self, left: BlockStateId, right: BlockStateId) -> bool {
         self.chunk.same_block(left, right)
+    }
+    fn top_block_y(&mut self, min_y: i32, max_y: i32) -> Result<i32, SurfaceError> {
+        for y in (min_y..=max_y).rev() {
+            let state = self.block(y)?;
+            if !self.is_air(state) {
+                return Ok(y);
+            }
+        }
+        Ok(min_y.wrapping_sub(1))
     }
 }
 fn first_available<B: TerrainBlockStates>(

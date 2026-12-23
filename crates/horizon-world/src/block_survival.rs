@@ -163,11 +163,9 @@ pub struct BlockSurvivalRegistry<'r> {
     collision: Arc<BlockCollisionRegistry<'r>>,
     solid: BoundBlockProperty,
     liquid: BoundBlockProperty,
-    solid_render: BoundBlockProperty,
     flammable: BTreeSet<BlockStateId>,
     fence_gates: BTreeSet<BlockStateId>,
     cactus_support: BTreeSet<BlockStateId>,
-    mushroom_light_override: BTreeSet<BlockStateId>,
     rules: Vec<Option<Rule>>,
     unstable_bottom_center: BTreeSet<BlockStateId>,
     supports_bamboo: BTreeSet<BlockStateId>,
@@ -462,7 +460,6 @@ impl<'r> BlockSurvivalRegistry<'r> {
             collision,
             solid: properties.bind(BlockProperty::Solid),
             liquid: properties.bind(BlockProperty::Liquid),
-            solid_render: properties.bind(BlockProperty::SolidRender),
             flammable: (0..registry.len())
                 .map(|i| BlockStateId(i as u32))
                 .filter(|id| {
@@ -486,7 +483,6 @@ impl<'r> BlockSurvivalRegistry<'r> {
                 })
                 .collect(),
             cactus_support: tag_states("minecraft:supports_cactus")?,
-            mushroom_light_override: tag_states("minecraft:overrides_mushroom_light_requirement")?,
             rules,
             unstable_bottom_center: tag_states("minecraft:unstable_bottom_center")?,
             supports_bamboo: tag_states("minecraft:supports_bamboo")?,
@@ -695,15 +691,8 @@ impl<'r> BlockSurvivalRegistry<'r> {
                 Ok(!self.solid.contains(above) || self.fence_gates.contains(&above))
             }
             Rule::Mushroom => {
-                let below = self.read(world, relative(position, Direction::Down))?;
-                if self.mushroom_light_override.contains(&below) {
-                    return Ok(true);
-                }
-                Ok(world
-                    .raw_brightness(position, 0)
-                    .map_err(SurvivalError::World)?
-                    < 13
-                    && self.solid_render.contains(below))
+                let below = relative(position, Direction::Down);
+                self.support(world, below, Direction::Up, SupportType::Center, true)
             }
             Rule::Multiface(faces) => {
                 for direction in Direction::ALL {
@@ -1019,17 +1008,23 @@ impl<'r> BlockSurvivalRegistry<'r> {
                 let fluid_below = world.fluid_state(below).map_err(SurvivalError::World)?;
                 let fluid_here = world.fluid_state(position).map_err(SurvivalError::World)?;
                 Ok(
-                    (self.fluid_matches(1, fluid_below) || self.lily_pad.contains(&neighbor))
+                    ((fluid_below.is_source() && self.fluid_matches(1, fluid_below))
+                        || self.lily_pad.contains(&neighbor))
                         && fluid_here.kind() == FluidKind::Empty,
                 )
             }
             Rule::Frogspawn => {
                 let below = relative(position, Direction::Down);
-                let fluid_below = world.fluid_state(below).map_err(SurvivalError::World)?;
+                // `FrogspawnBlock.mayPlaceOn` reads the plant's fluid first, then
+                // asks whether the ground's fluid is a supported source or its
+                // block is in the support tag (`supportsFrogSpawn`).
                 let fluid_here = world.fluid_state(position).map_err(SurvivalError::World)?;
-                Ok((self.fluid_matches(2, fluid_below)
-                    || self.frogspawn.contains(&self.read(world, below)?))
-                    && fluid_here.kind() == FluidKind::Empty)
+                let fluid_below = world.fluid_state(below).map_err(SurvivalError::World)?;
+                Ok(
+                    ((fluid_below.is_source() && self.fluid_matches(2, fluid_below))
+                        || self.frogspawn.contains(&self.read(world, below)?))
+                        && fluid_here.kind() == FluidKind::Empty,
+                )
             }
             Rule::SporeBlossom => Ok(self.support(
                 world,

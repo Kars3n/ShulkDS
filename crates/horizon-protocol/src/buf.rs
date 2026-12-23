@@ -323,6 +323,20 @@ impl<const N: usize> Codec<Vec<u8>> for BytesN<N> {
     }
 }
 /// Everything left in the packet (custom payloads).
+pub struct RestN<const N: usize>;
+impl<const N: usize> Codec<Vec<u8>> for RestN<N> {
+    fn read(r: &mut Reader) -> Result<Vec<u8>> {
+        if r.remaining() > N {
+            return Err(Error::new(format!(
+                "Payload may not be larger than {N} bytes"
+            )));
+        }
+        Ok(r.rest().to_vec())
+    }
+    fn write(v: &Vec<u8>, w: &mut Writer) {
+        w.bytes(v)
+    }
+}
 pub struct Rest;
 impl Codec<Vec<u8>> for Rest {
     fn read(r: &mut Reader) -> Result<Vec<u8>> {
@@ -353,6 +367,16 @@ impl Codec<Vec<i64>> for Longs {
     }
 }
 /// ByteBufCodecs.list(): VarInt count then elements.
+pub struct ListN<C, const N: usize>(PhantomData<C>);
+impl<T, C: Codec<T>, const N: usize> Codec<Vec<T>> for ListN<C, N> {
+    fn read(r: &mut Reader) -> Result<Vec<T>> {
+        let n = r.count(N)?;
+        (0..n).map(|_| C::read(r)).collect()
+    }
+    fn write(v: &Vec<T>, w: &mut Writer) {
+        List::<C>::write(v, w)
+    }
+}
 pub struct List<C>(PhantomData<C>);
 impl<T, C: Codec<T>> Codec<Vec<T>> for List<C> {
     fn read(r: &mut Reader) -> Result<Vec<T>> {

@@ -2,7 +2,7 @@
 //! run block behavior, lighting, heightmaps, neighbor updates or scheduled ticks.
 pub use crate::block_state_properties::BlockProperties;
 use crate::{
-    DATA_VERSION,
+    WORLD_DATA_VERSION,
     compression::invalid,
     nbt::{Compound, JavaString, NamedTag, Tag},
     registry::{BlockRegistry, BlockStateId},
@@ -230,9 +230,9 @@ impl ChunkData {
         let Some(Tag::Int(version)) = root.tag.get("DataVersion") else {
             return Err(invalid("chunk is missing DataVersion"));
         };
-        if *version != DATA_VERSION {
+        if *version != WORLD_DATA_VERSION {
             return Err(invalid(format!(
-                "expected DataVersion {DATA_VERSION}, got {version}; data fixing is not implemented"
+                "expected DataVersion {WORLD_DATA_VERSION}, got {version}; data fixing is not implemented"
             )));
         }
         let Some(Tag::List(sections)) = root.tag.get("sections") else {

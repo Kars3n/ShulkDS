@@ -4,7 +4,7 @@
 //! order only inserts the result (`ClientPacketListener.handleLevelChunkWithLight`).
 use super::Game;
 use horizon_client::{
-    chunk::{BIOME_STRATEGY, Chunk, ColumnLayout, Light, Section, block_strategy},
+    chunk::{BLOCK_BIOME_STRATEGY, Chunk, ColumnLayout, Light, Section, block_strategy},
     streaming::Streaming,
 };
 use horizon_core::paletted::{PalettedContainer, Strategy};
@@ -101,7 +101,7 @@ impl ChunkFormat {
             }
             let mut section = Section {
                 blocks,
-                biomes: PalettedContainer::new(BIOME_STRATEGY, 0),
+                biomes: PalettedContainer::new(BLOCK_BIOME_STRATEGY, 0),
                 light: Light::Uniform(0xF0),
             };
             section.compact();
@@ -128,28 +128,34 @@ impl ChunkFormat {
             return;
         }
         let offset = (self.min_y - self.column.min_y()).div_euclid(16);
-        // Biome table index per quart cell of the dimension's own sections.
-        let biome_cells: Vec<[u32; 64]> = biomes
-            .iter()
-            .map(|b| {
-                std::array::from_fn(|j| {
-                    u32::from(self.biome_map.get(b.get(j) as usize).copied().unwrap_or(0))
-                })
-            })
-            .collect();
-        let last = biome_cells.len() - 1;
+        // 26.4 sends final biome IDs for all 4096 blocks, in YZX order.
+        // Extend only the bottom or top layer outside the dimension.
+        let last = biomes.len() as i32 - 1;
         for si in 0..self.column.sections() as i32 {
             let i = si - offset;
-            let cells = if (0..biome_cells.len() as i32).contains(&i) {
-                biome_cells[i as usize]
-            } else {
-                let (edge, layer) = if i < 0 { (0, 0) } else { (last, 3) };
-                std::array::from_fn(|j| biome_cells[edge][layer * 16 + j % 16])
+            let source = biomes[i.clamp(0, last) as usize];
+            let mapped = |j| {
+                u32::from(
+                    self.biome_map
+                        .get(source.get(j) as usize)
+                        .copied()
+                        .unwrap_or(0),
+                )
             };
-            let mut container = PalettedContainer::from_values(BIOME_STRATEGY, &cells);
-            if let Some(v) = container.uniform() {
-                container = PalettedContainer::new(BIOME_STRATEGY, v);
-            }
+            let container = if source.bits == 0 {
+                PalettedContainer::new(BLOCK_BIOME_STRATEGY, mapped(0))
+            } else {
+                let cells: [u32; 4096] = std::array::from_fn(|j| {
+                    mapped(if i < 0 {
+                        j % 256
+                    } else if i > last {
+                        3840 + j % 256
+                    } else {
+                        j
+                    })
+                });
+                PalettedContainer::from_values(BLOCK_BIOME_STRATEGY, &cells)
+            };
             Arc::make_mut(&mut chunk.sections[si as usize]).biomes = container;
         }
     }
@@ -388,7 +394,7 @@ mod tests {
             non_empty: 4096,
             fluids: 0,
             states: Paletted::from_values(&[state; 4096], Wiring::Blocks, 16),
-            biomes: Paletted::from_values(&[1; 64], Wiring::Biomes, 2),
+            biomes: Paletted::from_values(&[1; 4096], Wiring::Biomes, 2),
         };
         let none = LightData {
             sky_mask: Vec::new(),
@@ -456,12 +462,12 @@ mod tests {
         // Wire biome 1 everywhere, with 2 in the lowest and the highest cells.
         let containers: Vec<Paletted> = (0..nether.sections())
             .map(|i| {
-                let mut cells = [1; 64];
+                let mut cells = [1; 4096];
                 if i == 0 {
                     cells[0] = 2;
                 }
                 if i == nether.sections() - 1 {
-                    cells[63] = 2;
+                    cells[4095] = 2;
                 }
                 Paletted::from_values(&cells, Wiring::Biomes, 2)
             })
@@ -471,7 +477,7 @@ mod tests {
         assert_eq!(chunk.get(3, 70, 4), 5);
         assert_eq!(chunk.biome(8, 70, 8), 7);
         assert_eq!(chunk.biome(0, 0, 0), 9);
-        assert_eq!(chunk.biome(4, 0, 0), 7);
+        assert_eq!(chunk.biome(1, 0, 0), 7);
         assert_eq!(chunk.biome(15, 255, 15), 9);
         // Below and above the Nether: its bottom and top cell layers.
         assert_eq!(chunk.biome(0, -64, 0), 9);

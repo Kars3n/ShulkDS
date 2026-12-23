@@ -249,6 +249,10 @@ impl ItemStack {
     pub fn data(&self) -> Option<&StackData> {
         self.extra.as_deref()
     }
+    /// `ItemStack.is`: the stack holds `item`, whatever its count and components.
+    pub fn is(&self, item: &str) -> bool {
+        &*self.item == item
+    }
     /// `ItemCooldowns.getCooldownGroup`: `use_cooldown`'s group, else the item's id.
     pub fn cooldown_group(&self) -> String {
         let group = self

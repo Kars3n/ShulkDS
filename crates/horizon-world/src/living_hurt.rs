@@ -50,6 +50,23 @@ pub trait HurtWorld {
         s: &mut HurtState<Self::Source>,
         damage: f32,
     ) -> Result<f32, Self::Error>;
+    /// `applyItemBlocking`'s `Optional`: present when the item stopped
+    /// something (in 26.4 `hurtServer` reads presence, not `> 0`, so a
+    /// present 0 counts). The default keeps the amount-only contract of
+    /// [`apply_blocking`](HurtWorld::apply_blocking) for callers that only
+    /// report an amount: present exactly when it is over 0 (or NaN).
+    fn apply_blocking_optional(
+        &mut self,
+        s: &mut HurtState<Self::Source>,
+        damage: f32,
+    ) -> Result<Option<f32>, Self::Error> {
+        let amount = self.apply_blocking(s, damage)?;
+        Ok(if amount > 0.0 || amount.is_nan() {
+            Some(amount)
+        } else {
+            None
+        })
+    }
     fn freeze_hurts_extra(&mut self, s: &mut HurtState<Self::Source>) -> Result<bool, Self::Error>;
     fn helmet_empty(&mut self, s: &mut HurtState<Self::Source>) -> Result<bool, Self::Error>;
     fn hurt_helmet(
@@ -204,7 +221,7 @@ pub fn hurt_server<W: HurtWorld>(
     }
     if w.is_server_player() {
         w.player_hurt_criterion(s, original, damage, blocked)?;
-        if blocked_amount > 0.0 && blocked_amount < STAT_LIMIT {
+        if blocked && blocked_amount < STAT_LIMIT {
             w.award_blocked(s, stat_amount(blocked_amount))?;
         }
     }

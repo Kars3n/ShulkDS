@@ -186,6 +186,23 @@ fn menu_title(tag: &Tag) -> horizon_client::text::Text {
     remote_text(tag).resolve_legacy()
 }
 
+/// Spawn and SetEntityMotion replace the velocity. In 26.4 an explosion
+/// sends a separate AddEntityMotion that adds to the same tracked velocity.
+#[derive(Clone, Copy)]
+pub(super) enum Motion {
+    Set([f64; 3]),
+    Add([f64; 3]),
+}
+
+impl Motion {
+    pub(super) fn apply(self, velocity: &mut Vec3) {
+        *velocity = match self {
+            Self::Set([x, y, z]) => Vec3::new(x, y, z),
+            Self::Add([x, y, z]) => velocity.add_vector(Vec3::new(x, y, z)),
+        };
+    }
+}
+
 /// A player message Chat Delay holds back, its signature and trust level,
 /// and what the narrator says of it once it shows.
 type QueuedChat = (
@@ -2555,7 +2572,8 @@ impl Game<'_> {
         );
         r.dimension = dimension;
         r.level = spawn.dimension.clone();
-        r.hashed_seed = spawn.seed;
+        // 26.4 sends per-block biomes, so the server no longer sends a seed.
+        r.hashed_seed = 0;
         r.game_mode = spawn.game_type;
         r.flat = spawn.flat;
         r.loaded_sent = false;
@@ -2599,7 +2617,7 @@ impl Game<'_> {
             let old = std::mem::take(&mut self.world.chunks);
             let count = old.len();
             horizon_client::chunk::free_columns(old, count);
-            self.world = World::new(self.res.facts().air, spawn.seed);
+            self.world = World::new(self.res.facts().air, 0);
             self.world.shape = shape;
             self.world.game_time = time;
             self.world.day_time = day;
@@ -2646,8 +2664,7 @@ impl Game<'_> {
             .is_none_or(|r| r.dimension.has_skylight);
         self.streaming.sky_light = has_sky;
         self.streaming.nether_shading = self.dim == Dim::Nether;
-        // The seed in SpawnInfo is already the hashed one the client's BiomeManager holds.
-        self.streaming.biome_zoom = horizon_core::biome::BiomeZoom::new(spawn.seed);
+        self.streaming.biome_zoom = horizon_core::biome::BiomeZoom::new(0);
         self.player = None;
         // handleLogin / handleRespawn: LocalPlayer.setPortalCooldown, so a
         // player who arrives standing in a portal gets no overlay from it.
@@ -3840,7 +3857,7 @@ impl Game<'_> {
                     );
                 }
                 // Entity.recreateFromPacket: objects must exist before applying motion.
-                self.remote_motion(p.id, p.velocity);
+                self.remote_motion(p.id, Motion::Set(p.velocity));
                 if self.minecart_improvements()
                     && self.carts.iter().any(|c| c.id == p.id as u32)
                     && let Some(r) = self.remote.as_mut()
@@ -3875,7 +3892,7 @@ impl Game<'_> {
                 // VecDeltaCodec.decode: each step's position from the last.
                 let path = m.delta.as_ref().map(|d| match d {
                     play::VecDelta::Linear(_) => Path::Linear(d.end(base)),
-                    play::VecDelta::Stepped(steps) => {
+                    play::VecDelta::Stepped(steps, start_immediately) => {
                         let mut at = base;
                         Path::Stepped(
                             steps
@@ -3885,6 +3902,7 @@ impl Game<'_> {
                                     (at, *ticks)
                                 })
                                 .collect(),
+                            *start_immediately,
                         )
                     }
                 });
@@ -3897,9 +3915,14 @@ impl Game<'_> {
                 self.move_entity(m.id, path, rotation, m.on_ground, MovePacket::Move);
             }
             C::EntityPositionSync(p) => {
+                if let Some(r) = self.remote.as_mut() {
+                    r.head_lerps.insert(p.id, (p.head_yaw, 3));
+                }
                 let path = match p.path {
                     play::PositionPath::Linear(at) => Path::Linear(at),
-                    play::PositionPath::Stepped(steps) => Path::Stepped(steps),
+                    play::PositionPath::Stepped(steps, immediate) => {
+                        Path::Stepped(steps, immediate)
+                    }
                 };
                 self.move_entity(
                     p.id,
@@ -4387,14 +4410,8 @@ impl Game<'_> {
                     self.remove_entity(p.item);
                 }
             }
-            // ClientPacketListener.handleSetEntityMotion: knockback on this player.
-            C::SetEntityMotion(p) if self.remote.as_ref().is_some_and(|r| r.entity_id == p.id) => {
-                if let Some(pl) = self.player.as_mut() {
-                    pl.velocity = Vec3::new(p.velocity[0], p.velocity[1], p.velocity[2]);
-                }
-            }
-            // The same packet for another entity: Entity.lerpMotion.
-            C::SetEntityMotion(p) => self.remote_motion(p.id, p.velocity),
+            C::SetEntityMotion(p) => self.remote_motion(p.id, Motion::Set(p.velocity)),
+            C::AddEntityMotion(p) => self.remote_motion(p.id, Motion::Add(p.impulse)),
             // ClientPacketListener.handleProjectilePowerPacket: the power a
             // hurting projectile accelerates by, sent bundled with its motion.
             C::ProjectilePower(p) => {
@@ -4572,6 +4589,9 @@ impl Game<'_> {
                         .find(|pr| pr.id == p.id as u32)
                         .and_then(|pr| {
                             let item = match pr.kind {
+                                horizon_client::projectiles::ProjectileKind::IceBall => {
+                                    "minecraft:ice_ball"
+                                }
                                 horizon_client::projectiles::ProjectileKind::Snowball => {
                                     "minecraft:snowball"
                                 }
@@ -6080,47 +6100,50 @@ impl Game<'_> {
             stuck: Vec3::ZERO,
         });
     }
-    /// `Entity.lerpMotion` (and `recreateFromPacket`'s motion) for the
-    /// entities whose own tick moves them on a client: dropped items, experience
-    /// orbs, falling blocks and primed TNT.
-    fn remote_motion(&mut self, id: i32, velocity: [f64; 3]) {
-        self.remote_dragon_motion(id, velocity);
-        let v = Vec3::new(velocity[0], velocity[1], velocity[2]);
+    /// Apply both motion packets to the same entity the client ticks.
+    fn remote_motion(&mut self, id: i32, motion: Motion) {
+        if self.remote.as_ref().is_some_and(|r| r.entity_id == id) {
+            if let Some(player) = self.player.as_mut() {
+                motion.apply(&mut player.velocity);
+            }
+            return;
+        }
+        self.remote_dragon_motion(id, motion);
         if let Some(m) = self.mob_index.get_mut(&mut self.mobs, id as u32) {
             // Squid.aiStep derives its body pitch and roll from network motion.
-            m.velocity = v;
+            motion.apply(&mut m.velocity);
         } else if let Some(d) = self.dropped.iter_mut().find(|d| d.id == id as u32) {
-            d.velocity = v;
+            motion.apply(&mut d.velocity);
         } else if let Some(f) = self.falling.iter_mut().find(|f| f.id == id as u32) {
-            f.velocity = v;
+            motion.apply(&mut f.velocity);
         } else if let Some(t) = self.tnts.iter_mut().find(|t| t.id == id as u32) {
-            t.velocity = v;
+            motion.apply(&mut t.velocity);
         } else if let Some(o) = self.orbs.iter_mut().find(|o| o.id == id as u32) {
-            o.velocity = v;
+            motion.apply(&mut o.velocity);
         } else if let Some(c) = self.carts.iter_mut().find(|c| c.id == id as u32) {
-            c.velocity = v;
+            motion.apply(&mut c.velocity);
         } else if let Some(p) = self
             .creatures
             .projectiles
             .iter_mut()
             .find(|p| p.id == id as u32)
         {
-            p.velocity = v;
+            motion.apply(&mut p.velocity);
         } else if let Some(b) = self.dragon_fireballs.iter_mut().find(|b| b.id == id as u32) {
-            b.velocity = v;
+            motion.apply(&mut b.velocity);
         } else if let Some(t) = self.tridents.iter_mut().find(|t| t.id == id as u32) {
-            t.velocity = v;
+            motion.apply(&mut t.velocity);
         } else if let Some(r) = self.rockets.iter_mut().find(|r| r.id == id as u32) {
-            r.velocity = v;
-        } else if self.remote_hook_motion(id as u32, v) {
+            motion.apply(&mut r.velocity);
+        } else if self.remote_hook_motion(id as u32, motion) {
         } else if let Some(p) = self
             .remote
             .as_mut()
             .and_then(|r| r.pending_items.get_mut(&id))
         {
-            p.1 = v;
-        } else if !self.potions.remote_thrown_motion(id as u32, v) {
-            self.end.remote_eye_motion(id as u32, velocity);
+            motion.apply(&mut p.1);
+        } else if !self.potions.remote_thrown_motion(id as u32, motion) {
+            self.end.remote_eye_motion(id as u32, motion);
         }
     }
     fn apply_remote_health(&mut self) {
@@ -9484,7 +9507,7 @@ impl Game<'_> {
         if let Some(kinetic) = spear {
             // ServerboundPlayerActionPacket.Action.STAB.
             self.send(S::PlayerAction(play::PlayerAction {
-                action: 8,
+                action: 9,
                 pos: [0; 3],
                 direction: 0,
                 sequence: 0,
@@ -9813,7 +9836,7 @@ impl Game<'_> {
     /// sends both slots back; nothing is predicted.
     fn remote_swap_hands(&mut self) {
         self.send(S::PlayerAction(play::PlayerAction {
-            action: 7,
+            action: 8,
             pos: [0; 3],
             direction: 0,
             sequence: 0,
@@ -11043,6 +11066,7 @@ pub(in crate::game) fn item_has_use(info: &horizon_client::items::ItemInfo) -> b
                 | "trident"
                 | "spyglass"
                 | "fishing_rod"
+                | "ice_ball"
                 | "snowball"
                 | "egg"
                 | "blue_egg"
@@ -11371,6 +11395,17 @@ mod tests {
         items::ItemStack,
     };
     use horizon_world::nbt::Tag;
+
+    #[test]
+    fn explosion_impulse_accumulates_until_the_next_velocity_update() {
+        use super::{Motion, Vec3};
+        let mut velocity = Vec3::ZERO;
+        Motion::Set([1.0, 2.0, 3.0]).apply(&mut velocity);
+        Motion::Add([-0.5, 0.5, 0.0]).apply(&mut velocity);
+        assert_eq!(velocity.components(), [0.5, 2.5, 3.0]);
+        Motion::Set([0.0; 3]).apply(&mut velocity);
+        assert_eq!(velocity.components(), [0.0; 3]);
+    }
 
     /// `MultiPlayerGameMode.useItem`'s `shouldSwing`: the SUCCESS answers
     /// swing, CONSUME's do not (#6425).

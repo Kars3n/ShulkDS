@@ -35,14 +35,23 @@ pub fn files_root() -> PathBuf {
     crate::logging::private_home().join("minecraft")
 }
 
-/// The server jar the last complete download fetched, for the preparer (preparer.rs).
+/// The server jar from a complete download of the current game version.
 pub fn server_jar() -> Option<PathBuf> {
+    installed_server(&files_root())
+}
+
+fn installed_server(root: &std::path::Path) -> Option<PathBuf> {
     let done: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(files_root().join(FILES_DONE)).ok()?).ok()?;
-    done["server"]
-        .as_str()
-        .map(PathBuf::from)
-        .filter(|p| p.is_file())
+        serde_json::from_slice(&std::fs::read(root.join(FILES_DONE)).ok()?).ok()?;
+    // An Android update keeps the previous download. Let the existing downloader
+    // check and reuse matching files before preparing the new version.
+    if done["version"].as_str()? != horizon_core::VANILLA_VERSION
+        || !std::path::Path::new(done["client"].as_str()?).is_file()
+    {
+        return None;
+    }
+    let server = PathBuf::from(done["server"].as_str()?);
+    server.is_file().then_some(server)
 }
 
 /// Secrets sealed by the platform's keystore, one file each: what lands on the disk opens on
@@ -197,7 +206,7 @@ pub fn files() -> Files {
     let mut s = shared();
     if !s.files_seen {
         s.files_seen = true;
-        if s.files == Files::Missing && files_root().join(FILES_DONE).exists() {
+        if s.files == Files::Missing && server_jar().is_some() {
             s.files = Files::Ready;
         }
     }
@@ -593,5 +602,36 @@ pub fn download_files() {
 pub fn cancel_download() {
     if let Some(cancel) = shared().files_cancel.take() {
         cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FILES_DONE, Pins, installed_server};
+    use std::fs;
+
+    #[test]
+    fn setup_requires_both_jars_for_the_current_version() {
+        let root = std::env::temp_dir().join(format!("shulkds-files-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let client = root.join("client.jar");
+        let server = root.join("server.jar");
+        let marker = root.join(FILES_DONE);
+        let write_marker = |version: &str| {
+            let done = serde_json::json!({"version": version, "client": client, "server": server});
+            fs::write(&marker, done.to_string()).unwrap();
+        };
+        fs::write(&client, []).unwrap();
+        fs::write(&server, []).unwrap();
+        write_marker("26.3");
+        assert_eq!(installed_server(&root), None);
+        write_marker(&Pins::starling().version);
+        assert_eq!(installed_server(&root), Some(server.clone()));
+        fs::remove_file(&client).unwrap();
+        assert_eq!(installed_server(&root), None);
+        fs::write(&client, []).unwrap();
+        fs::remove_file(&server).unwrap();
+        assert_eq!(installed_server(&root), None);
+        fs::remove_dir_all(root).unwrap();
     }
 }

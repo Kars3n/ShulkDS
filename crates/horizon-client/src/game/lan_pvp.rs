@@ -24,6 +24,7 @@ pub(super) fn meets_players(kind: &ProjectileKind) -> bool {
         kind,
         ProjectileKind::Arrow { .. }
             | ProjectileKind::Snowball
+            | ProjectileKind::IceBall
             | ProjectileKind::Egg
             | ProjectileKind::Thrown(_)
     )

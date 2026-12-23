@@ -1,6 +1,6 @@
 //! SynchedEntityData values (ClientboundSetEntityDataPacket): an entry index,
 //! the EntityDataSerializers id, and the serializer's value, ending with 0xFF.
-//! Every 26.3 serializer is decoded. A serializer id past the 26.3 registry
+//! Every 26.4 serializer is decoded. A serializer id past the 26.4 registry
 //! has no known length, so it ends the list early; the entries before it are
 //! kept.
 use crate::{
@@ -131,7 +131,7 @@ fn write_profile(p: &Profile, w: &mut Writer) {
     }
 }
 /// One `ParticleTypes.STREAM_CODEC` value: the `minecraft:particle_type` id,
-/// then the data its type carries (26.3 registry order).
+/// then the data its type carries (26.4 registry order).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Particle {
     pub id: i32,
@@ -189,10 +189,10 @@ impl Particle {
                 data: Some(ParticleData::Mod(r.string(32767)?)),
             });
         }
-        // `minecraft:particle_type` registry order as of 26.3.
+        // `minecraft:particle_type` registry order as of 26.4.
         let data = match id {
-            1 | 2 | 36 | 121 | 125 => Some(ParticleData::State(r.varint()?)),
-            28 | 46 | 52 => Some(ParticleData::Color(r.i32()?)),
+            1 | 2 | 37 | 121 | 125 => Some(ParticleData::State(r.varint()?)),
+            28 | 47 | 53 => Some(ParticleData::Color(r.i32()?)),
             21 => {
                 let color = r.i32()?;
                 Some(ParticleData::ColorScale(color, r.f32()?))
@@ -202,19 +202,19 @@ impl Particle {
                 let to = r.i32()?;
                 Some(ParticleData::ColorScale2(from, to, r.f32()?))
             }
-            23 | 56 => {
+            23 | 57 => {
                 let color = r.i32()?;
                 Some(ParticleData::ColorPower(color, r.f32()?))
             }
-            15 | 48 => Some(ParticleData::Scalar(r.f32()?)),
+            15 | 49 | 83 | 84 => Some(ParticleData::Scalar(r.f32()?)),
             115 => Some(ParticleData::Delay(r.varint()?)),
-            59 => {
+            60 => {
                 let at = [r.f64()?, r.f64()?, r.f64()?];
                 let color = r.i32()?;
                 Some(ParticleData::Trail(at, color, r.varint()?))
             }
-            57 => Some(ParticleData::Item(Template::read(r)?)),
-            58 => {
+            58 => Some(ParticleData::Item(Template::read(r)?)),
+            59 => {
                 let source = match r.varint()? {
                     0 => PositionSource::Block(crate::buf::Pos::read(r)?),
                     1 => {
@@ -543,7 +543,7 @@ mod tests {
         assert_eq!(EntityData::read(&mut Reader::new(&bytes)).unwrap(), entries);
     }
 
-    /// Every particle data shape (26.3 codecs) round-trips, and a PARTICLES
+    /// Every particle data shape (26.4 codecs) round-trips, and a PARTICLES
     /// list is a VarInt count then each particle, so the entry after it
     /// still decodes.
     #[test]
@@ -558,7 +558,7 @@ mod tests {
             (23, Some(ParticleData::ColorPower(-1, 2.0))),
             (28, Some(ParticleData::Color(0x7f00ff00))),
             (
-                57,
+                58,
                 Some(ParticleData::Item(Stack {
                     item: 42,
                     count: 3,
@@ -573,14 +573,14 @@ mod tests {
                 Some(ParticleData::Mod("mymod:spark".to_owned())),
             ),
             (
-                58,
+                59,
                 Some(ParticleData::Vibration {
                     source: PositionSource::Block([-12, 64, 300]),
                     ticks: 20,
                 }),
             ),
             (
-                58,
+                59,
                 Some(ParticleData::Vibration {
                     source: PositionSource::Entity {
                         id: 99,
@@ -589,7 +589,7 @@ mod tests {
                     ticks: 8,
                 }),
             ),
-            (59, Some(ParticleData::Trail([1.5, -2.0, 3.25], 9, 40))),
+            (60, Some(ParticleData::Trail([1.5, -2.0, 3.25], 9, 40))),
             (115, Some(ParticleData::Delay(6))),
             (0, None),
         ]

@@ -168,6 +168,16 @@ impl GameLevel<'_, '_> {
     }
     /// The block whose noise cell `BiomeManager.getBiome` reads.
     fn zoomed(&self, x: i32, y: i32, z: i32) -> [i32; 3] {
+        // A 26.4 chunk already stores the resolved biome at each block.
+        if self
+            .game
+            .world
+            .chunks
+            .get(&(x >> 4, z >> 4))
+            .is_some_and(|c| c.block_biomes())
+        {
+            return [x, y, z];
+        }
         let zoom = self.game.streaming.biome_zoom;
         let [qx, qy, qz] = zoom.quart_at_block(horizon_core::position::BlockPos::new(x, y, z));
         [qx << 2, qy << 2, qz << 2]

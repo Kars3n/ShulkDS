@@ -407,7 +407,7 @@ mod tests {
         assert_eq!(format_tick_duration(9600, 40.0), "04:00");
         let t = tooltip(Some("minecraft:strong_poison"), 1.0, &|_| None);
         assert_eq!(t[0].0, "poison II (00:21)");
-        assert_eq!(POTIONS.len(), 46);
+        assert_eq!(POTIONS.len(), 48);
     }
 
     #[test]

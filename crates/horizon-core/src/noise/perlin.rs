@@ -190,7 +190,6 @@ impl PerlinNoise {
             };
         }
         let ys = &*ys;
-        let mut index = 0;
         for z in 0..size_z {
             let shifted_z =
                 wrap(f64::from(volume.coordinate(2, z)) * xz_scale) + self.table.offsets[2];
@@ -208,6 +207,7 @@ impl PerlinNoise {
                 let mut previous_y = i32::MIN;
                 let mut xz_dots = [0.0_f32; 8];
                 let mut y_gradients = [0.0_f32; 8];
+                let index = (z + x * size_z) * size_y;
                 let column = &mut buffer[index..index + size_y];
                 let mut y = 0;
                 while y < size_y {
@@ -247,7 +247,6 @@ impl PerlinNoise {
                     *out += amplitude * lerp3([fade_x, sample.fade, fade_z], values);
                     y += 1;
                 }
-                index += size_y;
             }
         }
         Ok(())

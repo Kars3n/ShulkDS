@@ -49,6 +49,7 @@ pub enum Species {
     Zombie,
     Husk,
     Drowned,
+    Frostbite,
     ZombieVillager,
     Skeleton,
     Stray,
@@ -694,6 +695,20 @@ pub const ALL: &[Def] = &[
             "entity.drowned.death"
         ],
         Some("entity.drowned.step"),
+        Baby::Abs(0.49, 0.98, 0.775)
+    ),
+    def!(
+        Frostbite,
+        "frostbite",
+        "frostbite#main",
+        "entity/zombie/frostbite",
+        A::Zombie,
+        [
+            "entity.frostbite.ambient",
+            "entity.frostbite.hurt",
+            "entity.frostbite.death"
+        ],
+        Some("entity.frostbite.step"),
         Baby::Abs(0.49, 0.98, 0.775)
     ),
     def!(
@@ -1407,6 +1422,7 @@ impl Def {
             S::Zombie
                 | S::Husk
                 | S::Drowned
+                | S::Frostbite
                 | S::ZombieVillager
                 | S::Skeleton
                 | S::Stray
@@ -1519,6 +1535,7 @@ impl Def {
             S::Zombie
                 | S::Husk
                 | S::Drowned
+                | S::Frostbite
                 | S::ZombieVillager
                 | S::Skeleton
                 | S::Stray

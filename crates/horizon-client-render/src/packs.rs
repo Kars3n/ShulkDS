@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// SharedConstants resource pack format of 26.3 (major, minor).
+/// SharedConstants resource pack format of 26.4 (major, minor).
 pub const RESOURCE_FORMAT: (i64, i64) = horizon_core::version::RESOURCE_PACK_FORMAT;
 
 #[derive(Clone, Debug)]
@@ -1199,7 +1199,7 @@ mod tests {
 
     #[test]
     fn a_comment_after_the_metadata_does_not_hide_a_pack() {
-        let meta = br#"{"pack":{"description":"d","pack_format":97}}
+        let meta = br#"{"pack":{"description":"d","pack_format":104}}
 // Signed by the pack's author"#;
         assert!(parse_meta(meta).is_some());
         assert!(parse_meta(b"not json").is_none());
@@ -1210,7 +1210,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("horizon-bom-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let mut meta = b"\xEF\xBB\xBF".to_vec();
-        meta.extend_from_slice(br#"{"pack":{"description":"d","pack_format":97}}"#);
+        meta.extend_from_slice(br#"{"pack":{"description":"d","pack_format":104}}"#);
         fs::write(dir.join("pack.mcmeta"), &meta).unwrap();
         assert!(read_meta(&Source::Dir(dir.clone())).is_some());
         // Without a BOM the same JSON still reads; other leading bytes still fail.
@@ -1232,46 +1232,46 @@ mod tests {
         let check = |s: &str| validate_pack_range(&v(s), 64);
         // validate: both min_format and max_format, or neither.
         assert!(
-            check(r#"{"min_format":97}"#)
+            check(r#"{"min_format":104}"#)
                 .unwrap_err()
                 .contains("both min_format and max_format")
         );
-        assert!(check(r#"{"max_format":97}"#).is_err());
+        assert!(check(r#"{"max_format":104}"#).is_err());
         assert!(check("{}").unwrap_err().contains("missing format version"));
         // A pack_format alone: fine up to 64, not above.
         assert_eq!(check(r#"{"pack_format":34}"#), Ok(((34, 0), (34, 0))));
         assert!(
-            check(r#"{"pack_format":97}"#)
+            check(r#"{"pack_format":104}"#)
                 .unwrap_err()
                 .contains("newer than 64")
         );
         // validateNewFormat: min above max, the deprecated key above 64.
         assert!(
-            check(r#"{"min_format":98,"max_format":97}"#)
+            check(r#"{"min_format":105,"max_format":104}"#)
                 .unwrap_err()
                 .contains("greater than max_format")
         );
-        assert!(check(r#"{"min_format":[97,2],"max_format":[97,1]}"#).is_err());
+        assert!(check(r#"{"min_format":[104,2],"max_format":[104,1]}"#).is_err());
         assert!(
-            check(r#"{"min_format":97,"max_format":98,"supported_formats":[97,98]}"#)
+            check(r#"{"min_format":104,"max_format":105,"supported_formats":[104,105]}"#)
                 .unwrap_err()
                 .contains("deprecated")
         );
         assert_eq!(
-            check(r#"{"min_format":97,"max_format":98}"#),
-            Ok(((97, 0), (98, i64::from(i32::MAX))))
+            check(r#"{"min_format":104,"max_format":105}"#),
+            Ok(((104, 0), (105, i64::from(i32::MAX))))
         );
         assert_eq!(
-            check(r#"{"min_format":[97,0],"max_format":[97,1]}"#),
-            Ok(((97, 0), (97, 1)))
+            check(r#"{"min_format":[104,0],"max_format":[104,1]}"#),
+            Ok(((104, 0), (104, 1)))
         );
         // validatePackFormatForRange: a pack_format outside the range.
         assert!(
-            check(r#"{"min_format":97,"max_format":98,"pack_format":99}"#)
+            check(r#"{"min_format":104,"max_format":105,"pack_format":106}"#)
                 .unwrap_err()
-                .contains("declared main format is 99")
+                .contains("declared main format is 106")
         );
-        assert!(check(r#"{"min_format":97,"max_format":98,"pack_format":98}"#).is_ok());
+        assert!(check(r#"{"min_format":104,"max_format":105,"pack_format":105}"#).is_ok());
         // Below 65 the old fields are required and must agree.
         assert!(
             check(r#"{"min_format":34,"max_format":70}"#)
@@ -1342,12 +1342,12 @@ mod tests {
         // A refused pack is of unknown format.
         use crate::pack_screen::Compat;
         assert_eq!(
-            compatibility(&v(r#"{"pack":{"pack_format":97}}"#)),
+            compatibility(&v(r#"{"pack":{"pack_format":104}}"#)),
             Compat::Unknown
         );
         assert_eq!(
             compatibility(&v(
-                r#"{"pack":{"min_format":97,"max_format":98,"pack_format":99}}"#
+                r#"{"pack":{"min_format":104,"max_format":105,"pack_format":106}}"#
             )),
             Compat::Unknown
         );
@@ -1356,13 +1356,13 @@ mod tests {
     fn compatibility_ranges() {
         let v = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
         assert!(compatible(&v(
-            r#"{"pack":{"min_format":97,"max_format":98}}"#
+            r#"{"pack":{"min_format":104,"max_format":105}}"#
         )));
         assert!(compatible(&v(
-            r#"{"pack":{"min_format":[97,0],"max_format":[97,1]}}"#
+            r#"{"pack":{"min_format":[104,0],"max_format":[104,1]}}"#
         )));
         assert!(!compatible(&v(
-            r#"{"pack":{"min_format":[97,2],"max_format":99}}"#
+            r#"{"pack":{"min_format":[104,2],"max_format":106}}"#
         )));
         assert!(!compatible(&v(r#"{"pack":{"pack_format":34}}"#)));
         assert_eq!(
@@ -1503,7 +1503,7 @@ mod tests {
         fs::create_dir_all(pack_dir.join("assets/minecraft/textures/block")).unwrap();
         fs::write(
             pack_dir.join("pack.mcmeta"),
-            br#"{"pack":{"description":"mine","pack_format":97}}"#,
+            br#"{"pack":{"description":"mine","pack_format":104}}"#,
         )
         .unwrap();
         fs::write(
@@ -1571,7 +1571,7 @@ mod tests {
             fs::write(&path, format!("vanilla {name}")).unwrap();
             expected.insert(name.clone(), format!("vanilla {name}").into_bytes());
         }
-        let meta = br#"{"pack":{"description":"d","pack_format":97}}"#;
+        let meta = br#"{"pack":{"description":"d","pack_format":104}}"#;
         // Packs a and b are zips, c a folder; each provides a different part of the names.
         fs::create_dir_all(base.join("packs/c")).unwrap();
         fs::write(base.join("packs/c/pack.mcmeta"), meta).unwrap();
@@ -1632,7 +1632,7 @@ mod tests {
         for (name, data) in [
             (
                 "pack.mcmeta",
-                &br#"{"pack":{"description":"d","pack_format":97}}"#[..],
+                &br#"{"pack":{"description":"d","pack_format":104}}"#[..],
             ),
             ("assets/minecraft/textures/block/stone.png", b"pack"),
             ("assets/../../escaped.txt", b"out"),
@@ -1670,7 +1670,7 @@ mod tests {
         use std::io::Write as _;
         let base = std::env::temp_dir().join(format!("horizon-pack-icons-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
-        let meta = br#"{"pack":{"description":"d","pack_format":97}}"#;
+        let meta = br#"{"pack":{"description":"d","pack_format":104}}"#;
         let built_in = base.join("vanilla/assets/minecraft/resourcepacks");
         fs::create_dir_all(&built_in).unwrap();
         let mut zip =
@@ -1709,18 +1709,18 @@ mod tests {
         let v = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
         let meta = v(r#"{"overlays":{"entries":[
             {"formats":[90,96],"directory":"old"},
-            {"formats":{"min_inclusive":97,"max_inclusive":97},"directory":"new"},
-            {"min_format":97,"max_format":[97,5],"directory":"also"},
+            {"formats":{"min_inclusive":104,"max_inclusive":104},"directory":"new"},
+            {"min_format":104,"max_format":[104,5],"directory":"also"},
             {"formats":50,"directory":"no"}]}}"#);
         assert_eq!(overlays_of(&meta), ["new", "also"]);
         // Only one plain folder of the pack, as vanilla's DIR_VALIDATOR has it.
         let meta = v(r#"{"overlays":{"entries":[
-            {"formats":97,"directory":".."},
-            {"formats":97,"directory":"../outside"},
-            {"formats":97,"directory":"/etc"},
-            {"formats":97,"directory":"a/b"},
-            {"formats":97,"directory":"C:"},
-            {"formats":97,"directory":"ok_1.21-x"}]}}"#);
+            {"formats":104,"directory":".."},
+            {"formats":104,"directory":"../outside"},
+            {"formats":104,"directory":"/etc"},
+            {"formats":104,"directory":"a/b"},
+            {"formats":104,"directory":"C:"},
+            {"formats":104,"directory":"ok_1.21-x"}]}}"#);
         assert_eq!(overlays_of(&meta), ["ok_1.21-x"]);
         let base = std::env::temp_dir().join(format!("horizon-packs-ov-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
@@ -1741,8 +1741,8 @@ mod tests {
         fs::create_dir_all(dir.join("old/assets/minecraft/textures/block")).unwrap();
         fs::write(
             dir.join("pack.mcmeta"),
-            br#"{"pack":{"description":"p","pack_format":97},
-            "overlays":{"entries":[{"formats":97,"directory":"new"},{"formats":1,"directory":"old"}]},
+            br#"{"pack":{"description":"p","pack_format":104},
+            "overlays":{"entries":[{"formats":104,"directory":"new"},{"formats":1,"directory":"old"}]},
             "filter":{"block":[{"path":"textures/block/dirt\\.png"}]}}"#,
         )
         .unwrap();

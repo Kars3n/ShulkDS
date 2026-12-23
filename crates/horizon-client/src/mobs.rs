@@ -998,6 +998,10 @@ pub struct Extra {
     pub ints: [i32; 6],
     pub counter: i32,
     pub counter2: i32,
+    /// `Zombie.freezingTracker`'s affliction time (`FreezingTime`, -1 outside
+    /// powder snow) and conversion time plus one (`FrostbiteConversionTime`).
+    pub frostbite_time: i32,
+    pub frostbite_conversion: i32,
     pub home: Option<[i32; 3]>,
     /// A copper golem's `openedChestPos`.
     pub opened_chest: Option<[i32; 3]>,
@@ -1440,6 +1444,15 @@ pub enum MobEvent {
         at: [f64; 3],
         volume: f32,
         spread: f32,
+    },
+    /// [`MobEvent::LevelEventSound`] for a level event whose pitch is one draw of
+    /// the client's random, `nextFloat() * scale + base`.
+    LevelEventSoundUniform {
+        sound: &'static str,
+        at: [f64; 3],
+        volume: f32,
+        scale: f32,
+        base: f32,
     },
     /// `Level.gameEvent` from a mob's own movement (`GameEvent.STEP`): the
     /// game's sculk layer tracks steps itself, the mob AI probe hears them

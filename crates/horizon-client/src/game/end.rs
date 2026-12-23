@@ -244,11 +244,13 @@ impl EndState {
         true
     }
     /// `handleSetEntityMotion` for an eye. False when `id` isn't one.
-    pub(super) fn remote_eye_motion(&mut self, id: u32, velocity: [f64; 3]) -> bool {
+    pub(super) fn remote_eye_motion(&mut self, id: u32, motion: super::remote::Motion) -> bool {
         let Some(e) = self.eyes.iter_mut().find(|e| e.id == id) else {
             return false;
         };
-        e.velocity = glam::DVec3::from_array(velocity);
+        let mut velocity = Vec3::new(e.velocity.x, e.velocity.y, e.velocity.z);
+        motion.apply(&mut velocity);
+        e.velocity = glam::DVec3::from_array(velocity.components());
         true
     }
     pub(super) fn remove_remote_eye(&mut self, id: u32) {

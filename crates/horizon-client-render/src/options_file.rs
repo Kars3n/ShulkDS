@@ -1,4 +1,4 @@
-//! `options.txt` exactly as `Options.load`/`Options.save` handle it in 26.3:
+//! `options.txt` exactly as `Options.load`/`Options.save` handle it in 26.4:
 //! the processing order, per-option codecs and validation (`OptionInstance`),
 //! plain fields, key mappings, sound volumes and model parts. Typed access for
 //! the game lives in `settings`.
@@ -143,6 +143,7 @@ static TABLE: LazyLock<Vec<Def>> = LazyLock::new(|| {
         u("glintSpeed", 0.5),
         u("glintStrength", 0.75),
         n("preferredGraphicsBackend", GRAPHICS_BACKEND, 0),
+        b("preferDXGIPresent", false),
         n("graphicsPreset", GRAPHICS_PRESET, 1),
         id("prioritizeChunkUpdates", 3, 0),
         b("fullscreen", false),
@@ -154,6 +155,7 @@ static TABLE: LazyLock<Vec<Def>> = LazyLock::new(|| {
         i("maxAnisotropyBit", 1, 3, 2),
         id("textureFiltering", 3, 0),
         def("maxFps", O(FrameLimit), V::Int(120)),
+        b("improvedFog", true),
         b("improvedTransparency", false),
         n("inactivityFpsLimit", INACTIVITY, 1),
         i("mipmapLevels", 0, 4, 4),
@@ -833,6 +835,18 @@ impl OptionsFile {
 #[cfg(test)]
 mod control_tests {
     use super::*;
+
+    #[test]
+    fn social_key_survives_26_3_and_26_4_options() {
+        for (version, binding) in [(5023, "socialInteractions"), (5136, "otherPlayers")] {
+            let text = format!("version:{version}\nkey_key.{binding}:key.keyboard.j\n");
+            let options = OptionsFile::parse(&text);
+            assert_eq!(
+                options.key_binding("key.socialInteractions"),
+                "key.keyboard.j"
+            );
+        }
+    }
 
     #[test]
     fn describes_values_with_what_they_accept() {

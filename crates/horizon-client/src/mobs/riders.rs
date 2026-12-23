@@ -260,6 +260,7 @@ fn ranged(s: Species) -> bool {
             | Species::Stray
             | Species::Bogged
             | Species::Parched
+            | Species::Frostbite
             | Species::Pillager
             | Species::Witch
             | Species::Piglin

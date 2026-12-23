@@ -91,7 +91,11 @@ impl ScatteredOreFeature {
                         }
                     }
                     if exposed {
-                        continue;
+                        // 26.4 `AbstractOreFeature.checkAirExposure`: the
+                        // first matching target decides the attempt, so an
+                        // air-exposed match ends it instead of falling
+                        // through to later targets.
+                        break;
                     }
                 }
                 world
@@ -112,6 +116,10 @@ pub struct OreFeature {
     size: i32,
     discard: f32,
     air: [BlockStateId; 3],
+    /// When no target rule draws from the random source (and there are at
+    /// most 32 targets): every Y range the rules test. Which targets match
+    /// is then a function of the state and the ranges holding Y.
+    heights: Option<Vec<(i32, i32)>>,
 }
 impl OreFeature {
     pub fn from_json(json: &str, bindings: &FeatureBlockBindings<'_>) -> Result<Self, DecodeError> {
@@ -138,11 +146,18 @@ impl OreFeature {
         if !(0.0..=1.0).contains(&discard) || discard.is_sign_negative() {
             return Err(DecodeError::Field("ore air exposure"));
         }
+        let mut heights = Vec::new();
+        let pure = targets
+            .iter()
+            .try_for_each(|(rule, _)| rule.pure_heights(&mut heights));
+        let heights =
+            (pure.is_some() && targets.len() <= 32 && heights.len() <= 64).then_some(heights);
         Ok(Self {
             targets,
             size,
             discard,
             air: bindings.air,
+            heights,
         })
     }
     pub fn place<W: FeatureWorld + PlacementContext>(
@@ -155,15 +170,21 @@ impl OreFeature {
         let spread_xy = self.size as f32 / 8.0;
         let max_radius = ((self.size as f32 / 16.0 * 2.0 + 1.0) / 2.0).ceil() as i32;
         let (ox, oz) = (f64::from(origin[0]), f64::from(origin[2]));
-        let (sin, cos) = (
-            horizon_core::jmath::sin(f64::from(dir)),
-            horizon_core::jmath::cos(f64::from(dir)),
-        );
         let spread = f64::from(spread_xy);
-        let x0 = ox + sin * spread;
-        let x1 = ox - sin * spread;
-        let z0 = oz + cos * spread;
-        let z1 = oz - cos * spread;
+        // The blob's ends, needed only once a column under it is found
+        // (most attempts high in To The Max's tall range find none).
+        let ends = || {
+            let (sin, cos) = (
+                horizon_core::jmath::sin(f64::from(dir)),
+                horizon_core::jmath::cos(f64::from(dir)),
+            );
+            [
+                ox + sin * spread,
+                ox - sin * spread,
+                oz + cos * spread,
+                oz - cos * spread,
+            ]
+        };
         let y0 = f64::from(
             origin[1]
                 .wrapping_add(random.next_int_bound(3)?)
@@ -179,7 +200,6 @@ impl OreFeature {
         let y_start = origin[1].wrapping_sub(2).wrapping_sub(max_radius);
         let z_start = origin[2].wrapping_sub(spread_ceil).wrapping_sub(max_radius);
         let size_xz = 2 * (spread_ceil + max_radius);
-        let size_y = 2 * (2 + max_radius);
         if let Some(found) = world
             .any_height_at_least(
                 HeightmapType::OceanFloorWg,
@@ -190,19 +210,12 @@ impl OreFeature {
             .map_err(FeatureExecutionError::Query)?
         {
             return match found {
-                true => self.do_place(
-                    world,
-                    random,
-                    [x0, x1, z0, z1, y0, y1],
-                    [x_start, y_start, z_start],
-                    size_xz,
-                    size_y,
-                ),
+                true => self.do_place(world, random, ends(), [y0, y1], x_start, z_start, size_xz),
                 false => Ok(false),
             };
         }
-        for x in 0..=size_xz {
-            for z in 0..=size_xz {
+        for x in 0..size_xz {
+            for z in 0..size_xz {
                 let (px, pz) = (x_start.wrapping_add(x), z_start.wrapping_add(z));
                 let floor = world
                     .height(HeightmapType::OceanFloorWg, px, pz)
@@ -211,27 +224,33 @@ impl OreFeature {
                     return self.do_place(
                         world,
                         random,
-                        [x0, x1, z0, z1, y0, y1],
-                        [x_start, y_start, z_start],
+                        ends(),
+                        [y0, y1],
+                        x_start,
+                        z_start,
                         size_xz,
-                        size_y,
                     );
                 }
             }
         }
         Ok(false)
     }
+    #[allow(clippy::too_many_arguments)]
     fn do_place<W: FeatureWorld + PlacementContext>(
         &self,
         world: &mut W,
         random: &mut impl RandomSource,
-        [x0, x1, z0, z1, y0, y1]: [f64; 6],
-        [x_start, y_start, z_start]: [i32; 3],
+        [x0, x1, z0, z1]: [f64; 4],
+        [y0, y1]: [f64; 2],
+        x_start: i32,
+        z_start: i32,
         size_xz: i32,
-        size_y: i32,
     ) -> Result<bool, FeatureExecutionError<W::Error>> {
         let size = self.size as usize;
-        let mut data = vec![[0f64; 4]; size];
+        // The decoder bounds the number of spheres at 64.
+        let mut data_stack = [[0f64; 4]; 64];
+        let data = &mut data_stack[..size];
+        let mut max_radius = 0.0f64;
         for (i, entry) in data.iter_mut().enumerate() {
             let step = i as f32 / self.size as f32;
             let step64 = f64::from(step);
@@ -241,122 +260,274 @@ impl OreFeature {
             let ss = random.next_double() * f64::from(self.size) / 16.0;
             let sine = horizon_core::geometry::trig::sin(f64::from(std::f32::consts::PI * step));
             let r = (f64::from(sine + 1.0) * ss + 1.0) / 2.0;
+            if r > max_radius {
+                max_radius = r;
+            }
             *entry = [xx, yy, zz, r];
         }
+        // 26.4 approximates each pair's centre distance as the index gap
+        // times the whole segment length over the sphere count, instead of
+        // measuring between the lerped centres.
+        let segment = if size == 0 {
+            0.0
+        } else {
+            let dx = x1 - x0;
+            let dy = y1 - y0;
+            let dz = z1 - z0;
+            (dx * dx + dy * dy + dz * dz).sqrt() / self.size as f64
+        };
         for i1 in 0..size.saturating_sub(1) {
             if data[i1][3] <= 0.0 {
                 continue;
             }
+            let r1 = data[i1][3];
             for i2 in i1 + 1..size {
                 if data[i2][3] <= 0.0 {
                     continue;
                 }
-                let dx = data[i1][0] - data[i2][0];
-                let dy = data[i1][1] - data[i2][1];
-                let dz = data[i1][2] - data[i2][2];
-                let dr = data[i1][3] - data[i2][3];
-                if dr * dr > dx * dx + dy * dy + dz * dz {
+                let d = (i2 - i1) as f64 * segment;
+                let dr = r1 - data[i2][3];
+                if dr * dr > d * d {
                     if dr > 0.0 {
                         data[i2][3] = -1.0;
                     } else {
                         data[i1][3] = -1.0;
+                        break;
+                    }
+                }
+                if d > max_radius {
+                    break;
+                }
+            }
+        }
+        // 26.4 first reduces every surviving sphere to a per-column Y
+        // interval (the sqrt/floor/ceil form below), then tests every cell
+        // in those intervals through one bulk section access: cells in the
+        // gaps between spheres of a column are tested too, and the first
+        // target whose rule matches decides the cell (placed, or skipped
+        // when its air check fails).
+        let level_min = world.min_y().map_err(FeatureExecutionError::Query)?;
+        let level_max = world.max_y().map_err(FeatureExecutionError::Query)?;
+        let x_bound = x_start.wrapping_add(size_xz).wrapping_sub(1);
+        let z_bound = z_start.wrapping_add(size_xz).wrapping_sub(1);
+        let cells_xz = (size_xz as usize)
+            .checked_mul(size_xz as usize)
+            .ok_or(FeatureExecutionError::WorkLimit)?;
+        let mut tested_min = vec![i32::MAX; cells_xz];
+        let mut tested_max = vec![i32::MIN; cells_xz];
+        let mut overall = [size_xz, -1, size_xz, -1];
+        for &sphere in &*data {
+            if sphere[3] < 0.0 {
+                continue;
+            }
+            let (x_lo, x_hi, z_lo, z_hi) = sphere_box(sphere, x_start, z_start, x_bound, z_bound)
+                .ok_or(FeatureExecutionError::InvalidState)?;
+            overall[0] = overall[0].min(x_lo.wrapping_sub(x_start));
+            overall[1] = overall[1].max(x_hi.wrapping_sub(x_start));
+            overall[2] = overall[2].min(z_lo.wrapping_sub(z_start));
+            overall[3] = overall[3].max(z_hi.wrapping_sub(z_start));
+            for x in x_lo..=x_hi {
+                for z in z_lo..=z_hi {
+                    let Some((y_lo, y_hi)) =
+                        sphere_column_range(sphere, x, z, level_min, level_max)
+                    else {
+                        continue;
+                    };
+                    let index = ((x.wrapping_sub(x_start))
+                        .wrapping_mul(size_xz)
+                        .wrapping_add(z.wrapping_sub(z_start)))
+                        as usize;
+                    if y_lo < tested_min[index] {
+                        tested_min[index] = y_lo;
+                    }
+                    if y_hi > tested_max[index] {
+                        tested_max[index] = y_hi;
                     }
                 }
             }
         }
-        let tested_len = (size_xz as usize) * (size_y as usize) * (size_xz as usize);
-        let mut tested = vec![0u64; tested_len.div_ceil(64)];
         let mut placed = 0;
-        for [xx, yy, zz, r] in data {
-            if r < 0.0 {
-                continue;
-            }
-            let x_min = ((xx - r).floor() as i32).max(x_start);
-            let y_min = ((yy - r).floor() as i32).max(y_start);
-            let z_min = ((zz - r).floor() as i32).max(z_start);
-            let x_max = ((xx + r).floor() as i32).max(x_min);
-            let y_max = ((yy + r).floor() as i32).max(y_min);
-            let z_max = ((zz + r).floor() as i32).max(z_min);
-            for x in x_min..=x_max {
-                let xd = (f64::from(x) + 0.5 - xx) / r;
-                if xd * xd >= 1.0 {
+        let mut matches = TargetMemo::default();
+        for x_off in overall[0]..=overall[1] {
+            let x = x_start.wrapping_add(x_off);
+            for z_off in overall[2]..=overall[3] {
+                let index = ((x_off).wrapping_mul(size_xz).wrapping_add(z_off)) as usize;
+                let lo = tested_min[index];
+                if lo == i32::MAX {
                     continue;
                 }
-                for y in y_min..=y_max {
-                    let yd = (f64::from(y) + 0.5 - yy) / r;
-                    if xd * xd + yd * yd >= 1.0 {
-                        continue;
-                    }
-                    for z in z_min..=z_max {
-                        let zd = (f64::from(z) + 0.5 - zz) / r;
-                        if xd * xd + yd * yd + zd * zd >= 1.0
-                            || world
-                                .outside_build_height(y)
-                                .map_err(FeatureExecutionError::Query)?
-                        {
-                            continue;
-                        }
-                        let index = i64::from(x.wrapping_sub(x_start))
-                            + i64::from(y.wrapping_sub(y_start)) * i64::from(size_xz)
-                            + i64::from(z.wrapping_sub(z_start))
-                                * i64::from(size_xz)
-                                * i64::from(size_y);
-                        // The sphere bounds keep indices inside the native BitSet.
-                        let Some(index) = usize::try_from(index).ok().filter(|&i| i < tested_len)
-                        else {
-                            return Err(FeatureExecutionError::WorkLimit);
-                        };
-                        let (word, bit) = (&mut tested[index / 64], 1u64 << (index % 64));
-                        if *word & bit != 0 {
-                            continue;
-                        }
-                        *word |= bit;
-                        let p = [x, y, z];
-                        if !world
+                let hi = tested_max[index];
+                let z = z_start.wrapping_add(z_off);
+                let can_write = world
+                    .ensure_can_write([x, lo, z])
+                    .map_err(FeatureExecutionError::Query)?
+                    && (lo == hi
+                        || world
+                            .ensure_can_write([x, hi, z])
+                            .map_err(FeatureExecutionError::Query)?);
+                for y in lo..=hi {
+                    let p = [x, y, z];
+                    if !can_write
+                        && !world
                             .ensure_can_write(p)
                             .map_err(FeatureExecutionError::Query)?
-                        {
-                            continue;
+                    {
+                        continue;
+                    }
+                    let Some(state) = world
+                        .section_block(p)
+                        .map_err(FeatureExecutionError::Query)?
+                    else {
+                        continue;
+                    };
+                    let matched = match &self.heights {
+                        Some(heights) => {
+                            let ranges =
+                                heights.iter().enumerate().fold(0u64, |m, (i, &(lo, hi))| {
+                                    m | u64::from(lo <= p[1] && p[1] <= hi) << i
+                                });
+                            matches.get(state, ranges, || {
+                                self.targets
+                                    .iter()
+                                    .enumerate()
+                                    .fold(0u32, |m, (i, (rule, _))| {
+                                        m | u32::from(rule.test(state, p, random)) << i
+                                    })
+                            })
                         }
-                        let Some(state) = world
-                            .section_block(p)
-                            .map_err(FeatureExecutionError::Query)?
-                        else {
-                            continue;
-                        };
-                        for (rule, target) in &self.targets {
-                            if !rule.test(state, p, random) {
+                        None => u32::MAX,
+                    };
+                    for (i, (rule, target)) in self.targets.iter().enumerate() {
+                        if self.heights.is_some() {
+                            if matched >> i & 1 == 0 {
                                 continue;
                             }
-                            if !skip_air_check(random, self.discard) {
-                                let mut exposed = false;
-                                for direction in Direction::ALL {
-                                    let n = direction.normal();
-                                    let q = std::array::from_fn(|i| p[i].wrapping_add(n[i]));
-                                    let neighbor = world
-                                        .section_block(q)
-                                        .map_err(FeatureExecutionError::Query)?
-                                        .unwrap_or(self.air[0]);
-                                    if self.air.contains(&neighbor) {
-                                        exposed = true;
-                                        break;
-                                    }
-                                }
-                                if exposed {
-                                    continue;
-                                }
-                            }
+                        } else if !rule.test(state, p, random) {
+                            continue;
+                        }
+                        if skip_air_check(random, self.discard) {
                             world
                                 .set_section_block(p, *target)
                                 .map_err(FeatureExecutionError::Query)?;
                             placed += 1;
-                            break;
+                        } else {
+                            let mut exposed = false;
+                            for direction in Direction::ALL {
+                                let n = direction.normal();
+                                let q = std::array::from_fn(|i| p[i].wrapping_add(n[i]));
+                                let neighbor = world
+                                    .section_block(q)
+                                    .map_err(FeatureExecutionError::Query)?
+                                    .unwrap_or(self.air[0]);
+                                if self.air.contains(&neighbor) {
+                                    exposed = true;
+                                    break;
+                                }
+                            }
+                            if !exposed {
+                                world
+                                    .set_section_block(p, *target)
+                                    .map_err(FeatureExecutionError::Query)?;
+                                placed += 1;
+                            }
                         }
+                        break;
                     }
                 }
             }
         }
         Ok(placed > 0)
+    }
+}
+/// The clamped box `doPlace` scans for one sphere `[x, y, z, r]`: the
+/// floored centre-minus-radius corner raised to the blob start, and the
+/// floored centre-plus-radius corner clamped into it (Java
+/// `Math.clamp(long, int, int)`, which throws on an inverted range; here an
+/// empty box is an invalid state). Returns `(x_lo, x_hi, z_lo, z_hi)`.
+fn sphere_box(
+    [cx, _, cz, r]: [f64; 4],
+    x_start: i32,
+    z_start: i32,
+    x_bound: i32,
+    z_bound: i32,
+) -> Option<(i32, i32, i32, i32)> {
+    let x_lo = ((cx - r).floor() as i32).max(x_start);
+    let z_lo = ((cz - r).floor() as i32).max(z_start);
+    if x_lo > x_bound || z_lo > z_bound {
+        return None;
+    }
+    let clamp = |value: f64, min: i32, max: i32| -> i32 {
+        let value = value.floor() as i64;
+        if value < min as i64 {
+            min
+        } else if value > max as i64 {
+            max
+        } else {
+            value as i32
+        }
+    };
+    Some((
+        x_lo,
+        clamp(cx + r, x_lo, x_bound),
+        z_lo,
+        clamp(cz + r, z_lo, z_bound),
+    ))
+}
+
+/// The Y interval `doPlace` derives for one sphere `[cx, cy, cz, r]` at
+/// column `(x, z)`, or None when the column misses the sphere: with
+/// `dy = sqrt(r^2 - dx^2 - dz^2)` over cell-centre offsets, the cells whose
+/// centre offset lies strictly inside `dy`, via `floor(cy - 0.5 - dy) + 1`
+/// to `ceil(cy - 0.5 + dy) - 1`, clamped to the level height.
+fn sphere_column_range(
+    [cx, cy, cz, r]: [f64; 4],
+    x: i32,
+    z: i32,
+    level_min: i32,
+    level_max: i32,
+) -> Option<(i32, i32)> {
+    let dx = f64::from(x) + 0.5 - cx;
+    let rem_x = r * r - dx * dx;
+    if rem_x <= 0.0 {
+        return None;
+    }
+    let dz = f64::from(z) + 0.5 - cz;
+    let rem_xz = rem_x - dz * dz;
+    if rem_xz <= 0.0 {
+        return None;
+    }
+    let dy = rem_xz.sqrt();
+    let y_lo = (((cy - 0.5 - dy).floor() as i32).wrapping_add(1)).max(level_min);
+    let y_hi = (((cy - 0.5 + dy).ceil() as i32).wrapping_sub(1)).min(level_max);
+    (y_lo <= y_hi).then_some((y_lo, y_hi))
+}
+/// Recent (state, Y ranges) -> matching targets of a pure-rule ore.
+#[derive(Default)]
+struct TargetMemo {
+    entries: [(u32, u64, u32); 8],
+    len: usize,
+    next: usize,
+    /// The last answered (state, ranges): a Z run asks for it again per cell.
+    last: Option<(u32, u64, u32)>,
+}
+impl TargetMemo {
+    fn get(&mut self, state: BlockStateId, ranges: u64, compute: impl FnOnce() -> u32) -> u32 {
+        let key = (state.0, ranges);
+        if let Some((s, r, v)) = self.last
+            && (s, r) == key
+        {
+            return v;
+        }
+        if let Some(e) = self.entries[..self.len].iter().find(|e| (e.0, e.1) == key) {
+            self.last = Some((key.0, key.1, e.2));
+            return e.2;
+        }
+        let value = compute();
+        self.entries[self.next] = (key.0, key.1, value);
+        self.next = (self.next + 1) % self.entries.len();
+        self.len = (self.len + 1).min(self.entries.len());
+        self.last = Some((key.0, key.1, value));
+        value
     }
 }
 fn skip_air_check(random: &mut impl RandomSource, discard: f32) -> bool {
@@ -366,5 +537,57 @@ fn skip_air_check(random: &mut impl RandomSource, discard: f32) -> bool {
         false
     } else {
         random.next_float() >= discard
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sphere_column_range;
+
+    /// The derived Y interval of a sphere column holds exactly the cells
+    /// whose centre offset squared sums below r^2 (away from the boundary,
+    /// where the sqrt/floor/ceil derivation and the direct sum can round
+    /// differently), for random spheres.
+    #[test]
+    fn sphere_column_range_matches_the_sphere_equation() {
+        // SplitMix64: any fixed spread of spheres will do.
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut unit = move || {
+            seed = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = seed;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            ((z ^ (z >> 31)) >> 11) as f64 / (1_u64 << 53) as f64
+        };
+        let mut checked = 0usize;
+        for _ in 0..20_000 {
+            let r = 0.5 + unit() * 4.0;
+            let sphere = [
+                unit() * 40.0 - 20.0,
+                unit() * 40.0 - 20.0,
+                unit() * 40.0 - 20.0,
+                r,
+            ];
+            let [cx, cy, cz] = [sphere[0], sphere[1], sphere[2]];
+            for x in (cx - r - 1.0).floor() as i32..=(cx + r + 1.0).ceil() as i32 {
+                for z in (cz - r - 1.0).floor() as i32..=(cz + r + 1.0).ceil() as i32 {
+                    let range = sphere_column_range(sphere, x, z, i32::MIN / 2, i32::MAX / 2);
+                    let dx = f64::from(x) + 0.5 - cx;
+                    let dz = f64::from(z) + 0.5 - cz;
+                    for y in (cy - r - 1.0).floor() as i32..=(cy + r + 1.0).ceil() as i32 {
+                        let dy = f64::from(y) + 0.5 - cy;
+                        let sum = dx * dx + dy * dy + dz * dz;
+                        if (sum - r * r).abs() < 1e-9 {
+                            continue;
+                        }
+                        let inside = sum < r * r;
+                        let in_range = range.is_some_and(|(lo, hi)| y >= lo && y <= hi);
+                        assert_eq!(in_range, inside, "sphere {sphere:?} cell ({x}, {y}, {z})");
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        assert!(checked > 100_000, "only {checked} cells");
     }
 }

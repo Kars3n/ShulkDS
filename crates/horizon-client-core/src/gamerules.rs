@@ -2,7 +2,6 @@
 //! type, default and bounds, a value map, and persistence in the world's
 //! `data/minecraft/game_rules.dat` saved-data file.
 use horizon_world::{
-    DATA_VERSION,
     compression::Compression,
     nbt::{self, Limits, NamedTag, Tag},
 };
@@ -240,7 +239,7 @@ impl GameRules {
             name: "".into(),
             tag: Tag::compound([
                 ("data", Tag::compound(data)),
-                ("DataVersion", Tag::Int(DATA_VERSION)),
+                ("DataVersion", Tag::Int(horizon_world::WORLD_DATA_VERSION)),
             ]),
         }
     }

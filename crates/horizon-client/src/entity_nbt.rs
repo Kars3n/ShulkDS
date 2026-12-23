@@ -286,6 +286,26 @@ fn conversion_time(m: &Mob) -> i32 {
         -1
     }
 }
+/// The freezing tracker's conversion time, same shape as [`conversion_time`].
+fn freezing_conversion_time(m: &Mob) -> i32 {
+    if m.extra.frostbite_conversion > 0 {
+        m.extra.frostbite_conversion - 1
+    } else {
+        -1
+    }
+}
+/// Both `ConversionTracker` tag pairs, for the zombie species that convert
+/// neither in water nor when freezing and so save neither tracker.
+fn remove_zombie_tracker_tags(map: &mut Compound) {
+    for key in [
+        "DrownedConversionTime",
+        "InWaterTime",
+        "FrostbiteConversionTime",
+        "FreezingTime",
+    ] {
+        map.remove(&key.into());
+    }
+}
 /// `BlockState.CODEC`: the block's name when the state is that block's
 /// default, `{id, properties}` for any other state.
 pub fn state_to_nbt(registry: &BlockRegistry, state: BlockStateId) -> Tag {
@@ -644,6 +664,30 @@ pub fn mob_to_nbt(
             map.insert("Sitting".into(), Tag::Byte(i8::from(m.extra.sitting)));
             map.insert("CollarColor".into(), Tag::Byte(m.extra.color as i8));
         }
+        // `ItemBasedSteering.save` (26.4): the steerable's boost state, always
+        // written. `boosting` is the field vanilla keeps beside the synced
+        // total; Horizon's boost state is the pair (`counter`, `counter2`),
+        // boosting exactly while the total is positive.
+        "minecraft:pig" | "minecraft:strider" => {
+            map.insert(
+                "item_based_steering".into(),
+                Tag::compound([
+                    ("boosting", Tag::Byte(i8::from(m.extra.counter2 > 0))),
+                    ("boost_time", Tag::Int(m.extra.counter)),
+                    ("boost_time_total", Tag::Int(m.extra.counter2)),
+                ]),
+            );
+            let mut equipment = match map.get(&"equipment".into()) {
+                Some(Tag::Compound(c)) => c.clone(),
+                _ => Compound::new(),
+            };
+            if let Some(saddle) = m.saddle_item() {
+                equipment.insert("saddle".into(), crate::save::item_to_nbt(&saddle));
+            } else {
+                equipment.remove(&"saddle".into());
+            }
+            map.insert("equipment".into(), Tag::Compound(equipment));
+        }
         "minecraft:panda" => {
             use crate::mobs::panda::GENES;
             for (key, gene) in [
@@ -760,18 +804,6 @@ pub fn mob_to_nbt(
             };
             map.insert("attributes".into(), Tag::List(attributes));
         }
-        "minecraft:pig" | "minecraft:strider" => {
-            let mut equipment = match map.get(&"equipment".into()) {
-                Some(Tag::Compound(c)) => c.clone(),
-                _ => Compound::new(),
-            };
-            if let Some(saddle) = m.saddle_item() {
-                equipment.insert("saddle".into(), crate::save::item_to_nbt(&saddle));
-            } else {
-                equipment.remove(&"saddle".into());
-            }
-            map.insert("equipment".into(), Tag::Compound(equipment));
-        }
         "minecraft:bat" => {
             map.insert("BatFlags".into(), Tag::Byte(i8::from(m.extra.flag)));
         }
@@ -796,6 +828,9 @@ pub fn mob_to_nbt(
             map.insert("Xp".into(), Tag::Int(xp));
             put_offers(map, m);
             crate::mobs::zombie_villager::write_nbt(m, map);
+            // Converts neither in water nor when freezing: neither tracker
+            // is saved (see the drowned arm below).
+            remove_zombie_tracker_tags(map);
         }
         "minecraft:villager" => {
             map.insert("VillagerData".into(), villager_data(m));
@@ -1032,8 +1067,10 @@ pub fn mob_to_nbt(
         // Zombie and Skeleton.addAdditionalSaveData (a husk keeps Zombie's):
         // `ConversionTracker`'s conversion and affliction times, -1 when it is
         // not converting or not afflicted.
-        "minecraft:zombie" | "minecraft:husk" => {
+        "minecraft:zombie" | "minecraft:husk" | "minecraft:frostbite" => {
             for (key, value) in [
+                ("FreezingTime", m.extra.frostbite_time),
+                ("FrostbiteConversionTime", freezing_conversion_time(m)),
                 ("DrownedConversionTime", conversion_time(m)),
                 ("InWaterTime", m.extra.counter),
             ] {
@@ -1052,6 +1089,11 @@ pub fn mob_to_nbt(
         // saves -1 for both.
         "minecraft:drowned" => {
             for (key, value) in [
+                ("FreezingTime", Tag::Int(m.extra.frostbite_time)),
+                (
+                    "FrostbiteConversionTime",
+                    Tag::Int(freezing_conversion_time(m)),
+                ),
                 ("DrownedConversionTime", Tag::Int(-1)),
                 ("InWaterTime", Tag::Int(-1)),
             ] {
@@ -1087,6 +1129,7 @@ pub fn mob_to_nbt(
         id,
         "minecraft:zombie"
             | "minecraft:husk"
+            | "minecraft:frostbite"
             | "minecraft:drowned"
             | "minecraft:zombie_villager"
             | "minecraft:zombified_piglin"
@@ -1634,6 +1677,16 @@ pub fn mob_from_nbt(
                 crate::items::ItemStack::new("minecraft:saddle", 1)
             })));
         }
+        // `ItemBasedSteering.load` (26.4): the total only stands while
+        // boosting, so a resting steerable's saved total reads back as none.
+        if let Some(steering) = tag.get("item_based_steering") {
+            m.extra.counter = number(steering.get("boost_time")).unwrap_or(0) as i32;
+            m.extra.counter2 = if flag(steering, "boosting") {
+                number(steering.get("boost_time_total")).unwrap_or(0) as i32
+            } else {
+                0
+            };
+        }
     }
     if crate::mobs::equine::is_equine(m.species()) {
         m.extra.tame = flag(tag, "Tame");
@@ -2022,9 +2075,9 @@ pub fn mob_from_nbt(
     // affliction time (0 when absent) and starts a conversion from a saved time
     // other than -1, -1 stopping one (`setConverting(false)`).
     let tracker = match m.species() {
-        crate::mobs::Species::Zombie | crate::mobs::Species::Husk => {
-            Some(("InWaterTime", "DrownedConversionTime"))
-        }
+        crate::mobs::Species::Zombie
+        | crate::mobs::Species::Husk
+        | crate::mobs::Species::Frostbite => Some(("InWaterTime", "DrownedConversionTime")),
         crate::mobs::Species::Skeleton => Some(("FreezingTime", "StrayConversionTime")),
         _ => None,
     };
@@ -2034,6 +2087,16 @@ pub fn mob_from_nbt(
         // Any other time starts a conversion (`startConversion`), a negative
         // one spent on the next tick.
         m.extra.counter2 = if time == -1 { 0 } else { time.max(0) + 1 };
+    }
+    // The same tracker's freezing side for the zombies that convert in powder
+    // snow (not the Frostbite, which has convertsWhenFreezing false).
+    if matches!(
+        m.species(),
+        crate::mobs::Species::Zombie | crate::mobs::Species::Husk | crate::mobs::Species::Drowned
+    ) {
+        m.extra.frostbite_time = number(tag.get("FreezingTime")).unwrap_or(0) as i32;
+        let time = number(tag.get("FrostbiteConversionTime")).unwrap_or(-1) as i32;
+        m.extra.frostbite_conversion = if time == -1 { 0 } else { time.max(0) + 1 };
     }
     crate::mobs::raider::read_nbt(&mut m, tag);
     crate::mobs::riders::read_nbt(&mut m, tag);
@@ -2446,8 +2509,9 @@ fn put_projectile(tag: &mut Tag, p: &Projectile, owner: Option<[i32; 4]>) {
 
 /// The thrown item projectiles Horizon saves: each entity type's id is also
 /// the item it saves when none was loaded (`getDefaultItem`).
-const THROWABLE_ITEMS: [&str; 6] = [
+const THROWABLE_ITEMS: [&str; 7] = [
     "minecraft:snowball",
+    "minecraft:ice_ball",
     "minecraft:egg",
     "minecraft:ender_pearl",
     "minecraft:splash_potion",
@@ -2473,6 +2537,7 @@ pub fn throwable_kind(id: &str) -> Option<ProjectileKind> {
     }
     match id {
         "minecraft:snowball" => Some(ProjectileKind::Snowball),
+        "minecraft:ice_ball" => Some(ProjectileKind::IceBall),
         "minecraft:egg" => Some(ProjectileKind::Egg),
         "minecraft:ender_pearl" => Some(ProjectileKind::EnderPearl),
         // The entity type is the id; the `Item` read later may be another potion.
@@ -2496,6 +2561,7 @@ pub fn saved_with_chunk(p: &Projectile) -> bool {
         | ProjectileKind::WindCharge
         | ProjectileKind::BreezeWindCharge
         | ProjectileKind::Snowball
+        | ProjectileKind::IceBall
         | ProjectileKind::Egg
         | ProjectileKind::EnderPearl
         | ProjectileKind::Potion(..)

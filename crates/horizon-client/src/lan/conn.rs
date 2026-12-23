@@ -14,7 +14,7 @@ use super::{
 use horizon_protocol::{
     PROTOCOL_VERSION,
     connection::{Closer, ConnReader, ConnWriter, Connection},
-    crypto::{offline_uuid, server_hash, uuid_string},
+    crypto::{OPTION_COMPRESSION, offline_uuid, uuid_string},
     packets::{
         Empty,
         configuration::{self as cfg, ClientInformation, KnownPack},
@@ -621,36 +621,10 @@ fn authenticate(
     user: &str,
 ) -> Result<Result<(u128, Vec<login::Property>), String>, String> {
     let e = |e: horizon_protocol::Error| e.to_string();
-    let mut challenge = [0u8; 4];
-    horizon_protocol::crypto::random_bytes(&mut challenge).map_err(e)?;
-    c.send(
-        &login::Clientbound::Hello(login::Hello {
-            server_id: String::new(),
-            public_key: online.public_der.clone(),
-            challenge: challenge.to_vec(),
-            should_authenticate: true,
-        })
-        .encode(),
-    )
-    .map_err(e)?;
-    let (id, payload) = c.recv().map_err(e)?;
-    let key = match login::Serverbound::decode(id, &payload).map_err(e)? {
-        login::Serverbound::Key(k) => k,
-        _ => return Err("Unexpected packet during login".into()),
-    };
-    // ServerboundKeyPacket.isChallengeValid and getSecretKey.
-    let protocol_error = || "Protocol error".to_owned();
-    if online.key.decrypt(&key.challenge).ok().as_deref() != Some(&challenge[..]) {
-        return Err(protocol_error());
-    }
-    let secret: [u8; 16] = online
-        .key
-        .decrypt(&key.key)
-        .ok()
-        .and_then(|s| s.try_into().ok())
-        .ok_or_else(protocol_error)?;
-    let digest = server_hash("", &secret, &online.public_der);
-    c.enable_encryption(&secret);
+    let session =
+        horizon_protocol::login_server::key_exchange(c, &online.key, &online.public_der, name)
+            .map_err(|_| "Protocol error".to_owned())?;
+    let digest = session.authentication_digest();
     let thread = format!(
         "User Authenticator #{}",
         AUTHENTICATORS.fetch_add(1, Ordering::Relaxed) + 1
@@ -667,6 +641,8 @@ fn authenticate(
                 "INFO",
                 &format!("UUID of player {name} is {}", uuid_string(profile.uuid)),
             );
+            // Only switch to encryption once the session service accepts the profile.
+            horizon_protocol::login_server::apply_encryption(c, &session).map_err(e)?;
             Ok(Ok((profile.uuid, profile.properties)))
         }
         Ok(None) => {
@@ -867,10 +843,12 @@ fn login_and_configure(
     let e = |e: horizon_protocol::Error| e.to_string();
     // ServerLoginPacketListenerImpl: memory connections are not compressed.
     let threshold = shared.config.compression_threshold;
-    if threshold >= 0 && !c.is_memory() {
-        c.send(&login::Clientbound::Compression(login::Compression { threshold }).encode())
-            .map_err(e)?;
-        c.set_compression(threshold);
+    let compress = threshold >= 0 && !c.is_memory();
+    if compress {
+        c.send(
+            &login::Clientbound::SetupCompression(login::SetupCompression { threshold }).encode(),
+        )
+        .map_err(e)?;
     }
     c.send(
         &login::Clientbound::LoginFinished(login::LoginFinished {
@@ -880,6 +858,7 @@ fn login_and_configure(
                 properties: properties.clone(),
             },
             session: uuid,
+            options: if compress { OPTION_COMPRESSION } else { 0 },
         })
         .encode(),
     )
@@ -894,6 +873,10 @@ fn login_and_configure(
         }
     }
     c.reader.set_read_timeout(Some(READ_TIMEOUT)).map_err(e)?;
+    // 26.4 keeps LoginAcknowledged uncompressed.
+    if compress {
+        c.set_compression(threshold);
+    }
     // Configuration.
     let sync_data = shared.sync();
     let sync: &SyncData = &sync_data;
@@ -1651,7 +1634,7 @@ mod tests {
         loop {
             let (id, payload) = c.recv().unwrap();
             match login::Clientbound::decode(id, &payload).unwrap() {
-                login::Clientbound::Compression(p) => c.set_compression(p.threshold),
+                login::Clientbound::SetupCompression(_) => {}
                 login::Clientbound::LoginFinished(p) => return p.profile,
                 other => panic!("unexpected login packet {other:?}"),
             }

@@ -380,11 +380,16 @@ fn components_tag(s: &Stack, builtin: &Builtin, synced: &Dynamic) -> Option<Tag>
                     Tag::List(colors.iter().map(|c| Tag::Int(*c)).collect()),
                 ),
             ]),
-            Component::TooltipDisplay { hide, hidden } => {
+            Component::TooltipDisplay {
+                split,
+                hide,
+                hidden,
+            } => {
                 let hidden = hidden
                     .iter()
                     .filter_map(|id| Some(Tag::String(name(*id)?.into())));
                 Tag::compound([
+                    ("split_lines", Tag::Byte(i8::from(*split))),
                     ("hide_tooltip", Tag::Byte(i8::from(*hide))),
                     ("hidden_components", Tag::List(hidden.collect())),
                 ])
@@ -526,9 +531,9 @@ mod tests {
                 crate::item_data::Wire::new(stack.clone(), Arc::from(patch.to_vec()));
             stack
         };
-        // Equippable: slot 3 (chest), a sound reference, no asset, overlay or
-        // allowed entities, its five flags, the shearing sound.
-        let equippable = [3, 1, 0, 0, 0, 1, 1, 1, 0, 0, 1];
+        // Equippable: slot 3 (chest), a present sound reference, no asset,
+        // overlay or allowed entities, its five flags, a present shearing sound.
+        let equippable = [3, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 1, 1];
         let mut adds = vec![
             2,
             0,
@@ -1011,15 +1016,15 @@ mod tests {
         );
     }
 
-    /// A painting's `painting/variant` (a `painting_variant` holder, id 109)
+    /// A painting's `painting/variant` (a `painting_variant` holder, id 110)
     /// crosses the wire both ways: a server's creative slot gets the variant
     /// its client picked, and a client's tooltip names the server's.
     #[test]
     fn a_painting_keeps_its_variant_across_the_wire() {
         use horizon_protocol::buf::{Codec, Reader, Writer};
         use horizon_protocol::item::Slot;
-        let mut components = vec![String::new(); 110];
-        components[109] = "minecraft:painting/variant".into();
+        let mut components = vec![String::new(); 111];
+        components[110] = "minecraft:painting/variant".into();
         let items = ["minecraft:air", "minecraft:painting"];
         let builtin = Builtin {
             registries: [
@@ -1044,8 +1049,8 @@ mod tests {
             ..Default::default()
         };
         // ItemStack.OPTIONAL_STREAM_CODEC: count 1, the painting, one added
-        // component (109: the reference to kebab, its id plus one), none removed.
-        let vanilla = [1u8, 1, 1, 0, 109, 2];
+        // component (110: the reference to kebab, its id plus one), none removed.
+        let vanilla = [1u8, 1, 1, 0, 110, 2];
         let stack = Slot::read(&mut Reader::new(&vanilla)).unwrap().unwrap();
         let back = from_network(&stack, &builtin, &dynamic);
         let variant = |s: &ItemStack| {
@@ -1066,7 +1071,7 @@ mod tests {
         );
         let mut w = Writer::new();
         Slot::write(&wire, &mut w);
-        assert_eq!(w.data, [1, 1, 1, 0, 109, 1]);
+        assert_eq!(w.data, [1, 1, 1, 0, 110, 1]);
         let wire = Slot::read(&mut Reader::new(&w.data)).unwrap().unwrap();
         assert_eq!(
             variant(&from_network(&wire, &builtin, &dynamic)),

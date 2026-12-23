@@ -1,7 +1,7 @@
 <p align="center">
   <a href="https://github.com/NaiSenshin/ShulkDS/releases/latest"><img src="packaging/badges/release.svg" alt="ShulkDS latest release"></a>
   <a href="https://github.com/NaiSenshin/ShulkDS/releases"><img src="packaging/badges/downloads.svg" alt="Downloads"></a>
-  <img src="https://img.shields.io/badge/Minecraft-Java%2026.3-5D9C3F" alt="Minecraft Java 26.3">
+  <img src="https://img.shields.io/badge/Minecraft-Java%2026.4-5D9C3F" alt="Minecraft Java 26.4">
   <img src="https://img.shields.io/badge/Rust-stable-B7410E?logo=rust&logoColor=white" alt="Rust">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-LGPL--3.0%20%2F%20MIT-3B2F7E" alt="LGPL-3.0 / MIT license"></a>
 </p>
@@ -14,9 +14,9 @@
 
 # ShulkDS
 
-ShulkDS is a dual-screen Android fork of [Horizon](https://github.com/horizon-rust/horizon) and [Starling](https://github.com/starling-client/starling), a Rust rewrite of *Minecraft: Java Edition 26.3*. It is built for dual-screen Android handhelds like the **Retroid Pocket Duo** and (somewhat) **AYN Thor**, inspired by the 3DS and Wii U editions of Minecraft.
+ShulkDS is a dual-screen Android fork of [Horizon](https://github.com/horizon-rust/horizon) and [Starling](https://github.com/starling-client/starling), a Rust rewrite of *Minecraft: Java Edition 26.4*. It is built for dual-screen Android handhelds like the **Retroid Pocket Duo** and (somewhat) **AYN Thor**, inspired by the 3DS and Wii U editions of Minecraft.
 
-> **Disclaimer:** Not an official Minecraft product, and not approved by or associated with Mojang or Microsoft. ShulkDS does not include any Minecraft `.jar` files, assets, or game data. On first launch, sign in with a Microsoft account that owns *Minecraft: Java Edition* and the app will download and set up 26.3 on your device.
+> **Disclaimer:** Not an official Minecraft product, and not approved by or associated with Mojang or Microsoft. ShulkDS does not include any Minecraft `.jar` files, assets, or game data. On first launch, sign in with a Microsoft account that owns *Minecraft: Java Edition* and the app will download and set up 26.4 on your device.
 
 <p align="center">
   <img src="packaging/screenshots/dual_screen.png" alt="ShulkDS on Retroid Pocket Duo" width="600">
@@ -47,14 +47,14 @@ Known issues and planned features have moved to the [ShulkDS Discord](https://sh
 
 ## Install
 
-1. Download **`shulkds-1.1.0-arm64-v8a.apk`** from [Releases](https://github.com/NaiSenshin/ShulkDS/releases/latest).
-   - Updating from `v1.0.x`: install the new APK right over your current install, or accept the in-game update prompt.
+1. Download the **arm64-v8a APK** from [Releases](https://github.com/NaiSenshin/ShulkDS/releases/latest).
+   - Updating from `v1.x`: back up your worlds before opening them in 26.4. Install the new APK over your current install or accept the in-game update prompt. Leave ShulkDS open while it prepares the 26.4 files.
    - Updating from an older `0.8.0` test build: uninstall `0.8.0` first. Your worlds and settings in `/sdcard/ShulkDS` will stay intact.
 2. Open ShulkDS, allow storage access if prompted, and sign in with a Microsoft account that owns *Minecraft: Java Edition* so it can download your game files.
 
 ## Build from Source
 
-Requires Rust 1.90+ with the `aarch64-linux-android` target, [`cargo-ndk`](https://github.com/bbqsrc/cargo-ndk), Android SDK 36, Build-Tools 35.0.0, NDK 28.2.13676358, JDK 25, and Python 3.10+.
+Requires Rust 1.90+ with the `aarch64-linux-android` target, [`cargo-ndk`](https://github.com/bbqsrc/cargo-ndk), Android SDK 36, Build-Tools 36.0.0, NDK 28.2.13676358, JDK 25, and Python 3.10+.
 
 ```sh
 git clone https://github.com/NaiSenshin/ShulkDS.git
@@ -62,13 +62,13 @@ cd ShulkDS
 python3 packaging/android/build_apk.py --profile fast
 ```
 
-The built APK outputs to `target/android/shulkds-1.1.0-arm64-v8a.apk`. No Minecraft `.jar` files, assets, or prepared resources are committed or packaged.
+The built APK outputs to `target/android/shulkds-<version>-arm64-v8a.apk`. No Minecraft `.jar` files, assets, or prepared resources are committed or packaged.
 
 ## License & Attribution
 
-Built on [Horizon](https://github.com/horizon-rust/horizon) by Ludovic Marie and contributors, and [Starling](https://github.com/starling-client/starling) by JuanLuci and Vasysik, both under the MIT License, along with LGPL-3.0 code and UI assets from **Distant Horizons**, **Legacy4J**, and **Controlify**.
+Built on the MIT releases of [Horizon](https://github.com/horizon-rust/horizon) by Ludovic Marie and contributors and [Starling](https://github.com/starling-client/starling) by JuanLuci and Vasysik. The [Horizon 26.4 update](https://github.com/horizon-rust/horizon/commit/fdbb47cf967baeb810516332a19c79716f27cc39) is licensed under LGPL-3.0-or-later. ShulkDS also includes LGPL-3.0 code and UI assets from **Distant Horizons**, **Legacy4J**, and **Controlify**.
 
-Original Horizon, Starling, and ShulkDS code stays MIT-licensed, while the combined project is distributed under **LGPL-3.0**. See [LICENSE](LICENSE), [LGPL-3.0](licenses/LGPL-3.0.txt), [GPL-3.0](licenses/GPL-3.0.txt), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full credits and license texts.
+The combined project is distributed under **LGPL-3.0**. See [LICENSE](LICENSE), [LGPL-3.0](licenses/LGPL-3.0.txt), [GPL-3.0](licenses/GPL-3.0.txt), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full credits and license texts.
 
 ## Community & Support
 

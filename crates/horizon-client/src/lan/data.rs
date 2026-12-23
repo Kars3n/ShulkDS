@@ -27,10 +27,10 @@ pub const SYNCHRONIZED: &[&str] = &[
     "minecraft:frog_variant",
     "minecraft:cat_variant",
     "minecraft:cat_sound_variant",
-    "minecraft:cow_sound_variant",
     "minecraft:cow_variant",
-    "minecraft:chicken_sound_variant",
+    "minecraft:cow_sound_variant",
     "minecraft:chicken_variant",
+    "minecraft:chicken_sound_variant",
     "minecraft:zombie_nautilus_variant",
     "minecraft:painting_variant",
     "minecraft:sulfur_cube_archetype",
@@ -48,6 +48,8 @@ pub const SYNCHRONIZED: &[&str] = &[
     "minecraft:decorated_pot_pattern",
     "minecraft:block_transformer",
     "minecraft:worldgen/block_state_provider",
+    "minecraft:block_sound_set",
+    "minecraft:dispense_behavior",
 ];
 pub const BIOME_REGISTRY: &str = "minecraft:worldgen/biome";
 /// The table a client plays a server with: `known` and the biomes of the

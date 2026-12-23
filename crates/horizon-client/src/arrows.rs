@@ -9,7 +9,7 @@ use crate::{
     blocks::BlockFacts,
     collisions::SceneCollisions,
     mobs::Who,
-    motion::{FluidResources, LAVA, WATER},
+    motion::{FluidResources, WATER},
     projectiles::{Hit, Projectile, ProjectileKind},
     world::World,
 };
@@ -238,7 +238,7 @@ impl ArrowState {
             pierced: Vec::new(),
             fire_ticks: 0,
             fall_distance: 0.0,
-            fluids: EntityFluidInteraction::new([WATER, LAVA]),
+            fluids: EntityFluidInteraction::default(),
             was_touching_water: false,
             was_eye_in_water: false,
             first_tick: true,
@@ -790,15 +790,14 @@ impl Ticker<'_, '_, '_, '_> {
             self.st.events.push(ArrowEvent::ShootEvent);
             self.st.has_been_shot = true;
         }
-        self.st.was_eye_in_water = self.st.fluids.is_eye_in_fluid(&Tags, WATER);
         let mut fluids = std::mem::take(&mut self.st.fluids);
-        let _ = entity_fluid_tick::update(&mut fluids, self, WATER, LAVA, 1_000_000);
+        let _ = entity_fluid_tick::update(&mut fluids, self, 1_000_000);
+        self.st.was_touching_water = fluids.is_in_fluid(&Tags, WATER);
+        // `Entity.isUnderWater` reads the trackers this update just filled.
+        self.st.was_eye_in_water = fluids.is_eye_in_fluid(&Tags, WATER);
         self.st.fluids = fluids;
         if self.st.fire_ticks > 0 {
             self.st.fire_ticks -= 1;
-        }
-        if !self.st.first_tick && self.st.fluids.is_in_fluid(&Tags, LAVA) {
-            self.st.fall_distance *= 0.5;
         }
         if self.position().y < f64::from(self.scene.world.bottom_y() - 64) {
             self.st.removed = true;
@@ -1092,6 +1091,10 @@ impl Ticker<'_, '_, '_, '_> {
         if self.in_rain() {
             self.st.clear_fire();
         }
+        if to.y < from.y {
+            self.st.fall_distance += from.y - to.y;
+        }
+        self.st.fall_distance *= f64::from(self.st.fluids.fall_distance_multiplier());
         if was_on_fire && !self.st.on_fire() {
             // Entity.playEntityOnFireExtinguishedSound.
             let pitch = 1.6 + (self.st.random.next_float() - self.st.random.next_float()) * 0.4;
@@ -1172,6 +1175,7 @@ impl Ticker<'_, '_, '_, '_> {
                 }
             }
             if inside_fluid {
+                self.st.fluids.visited_fluid_during_movement(fluid.kind());
                 effects.advance(step);
                 match fluid.kind() {
                     // WaterFluid.entityInside.
@@ -1360,31 +1364,25 @@ impl FluidInteractionWorld for Ticker<'_, '_, '_, '_> {
     fn flow(&mut self, f: FluidState, p: BlockPos) -> Result<Vec3, Error> {
         flow_at(self, f, p)
     }
+    fn flow_scale(&mut self, fluid: FluidKind) -> Result<f64, Error> {
+        Ok(match fluid {
+            FluidKind::Water | FluidKind::FlowingWater => 0.014,
+            FluidKind::Lava | FluidKind::FlowingLava => 0.0023333333333333335,
+            _ => 0.0,
+        })
+    }
 }
 impl EntityFluidTickWorld for Ticker<'_, '_, '_, '_> {
     /// `AbstractArrow.isPushedByFluid`: not when stuck.
     fn is_pushed_by_fluid(&mut self) -> Result<bool, Error> {
         Ok(!self.st.in_ground)
     }
-    fn reset_fall_distance(&mut self) -> Result<(), Error> {
-        self.st.fall_distance = 0.0;
-        Ok(())
-    }
-    fn was_touching_water(&self) -> bool {
-        self.st.was_touching_water
-    }
     fn first_tick(&self) -> bool {
         self.st.first_tick
     }
-    fn water_splash(&mut self) -> Result<(), Error> {
-        water_splash::water_splash(self, 1_000_000).map_err(|e| e.to_string())?;
+    fn water_splash(&mut self, fluid_pos: Option<BlockPos>) -> Result<(), Error> {
+        water_splash::water_splash(self, 1_000_000, fluid_pos).map_err(|e| e.to_string())?;
         Ok(())
-    }
-    fn set_was_touching_water(&mut self, value: bool) {
-        self.st.was_touching_water = value;
-    }
-    fn fast_lava(&mut self) -> Result<bool, Error> {
-        Ok(false)
     }
 }
 impl FluidHeightWorld for Ticker<'_, '_, '_, '_> {
@@ -1474,6 +1472,14 @@ impl WaterSplashWorld for Ticker<'_, '_, '_, '_> {
             velocity,
         });
         Ok(())
+    }
+    /// `Entity.doWaterSplashEffect` (26.4): the fluid height at the water
+    /// tracker's position, or at the arrow's block position without one.
+    fn splash_y(&mut self, fluid_pos: Option<BlockPos>) -> Result<f32, Error> {
+        let pos = fluid_pos.unwrap_or_else(|| self.block_position());
+        let state = self.scene.fluids.fluid(self.scene.block(pos));
+        let height = state.height_at(self, [pos.x, pos.y, pos.z])?;
+        Ok(((pos.y as f32) as f64).floor() as i32 as f32 + height)
     }
     fn splash_event(&mut self) -> Result<(), Error> {
         self.st.events.push(ArrowEvent::SplashEvent);

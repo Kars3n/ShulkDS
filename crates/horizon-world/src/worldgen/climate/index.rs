@@ -23,7 +23,9 @@ impl Parameter {
         Ok(Self::new(quantize(min), quantize(max)))
     }
     pub fn distance(self, value: i64) -> i64 {
-        let above = value.wrapping_sub(self.max);
+        // Vanilla: `value - max + 1`, so a value exactly at the maximum is
+        // still one unit away.
+        let above = value.wrapping_sub(self.max).wrapping_add(1);
         if above > 0 {
             above
         } else {

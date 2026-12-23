@@ -1892,6 +1892,21 @@ impl Game<'_> {
                             .play(&format!("minecraft:{sound}"), Some(at), volume, pitch)
                     }
                 }
+                MobEvent::LevelEventSoundUniform {
+                    sound,
+                    at,
+                    volume,
+                    scale,
+                    base,
+                } => {
+                    // The client's own level random: nothing drawn from the server's.
+                    let mut r = horizon_core::random::LegacyRandom::new(
+                        self.world.game_time.wrapping_mul(341_873_128_712),
+                    );
+                    let pitch = r.next_float() * scale + base;
+                    self.audio
+                        .play(&format!("minecraft:{sound}"), Some(at), volume, pitch)
+                }
                 MobEvent::SoundId(name, at, volume, pitch) => {
                     self.audio.play(&name, Some(at), volume, pitch)
                 }
@@ -2595,10 +2610,10 @@ impl Game<'_> {
                             self.mob_poof(id);
                         }
                     }
-                    // Block.spawnDestroyParticles: fire breaks leave nothing.
-                    if !self.res.facts().get(old).has_class("BaseFireBlock") {
-                        self.level_event_at(2001, pos, old.0 as i32);
-                    }
+                    // Block.spawnDestroyParticles. 26.4 dropped
+                    // BaseFireBlock's empty override, so fire breaks emit
+                    // the generic destroy particles too.
+                    self.level_event_at(2001, pos, old.0 as i32);
                     if drop {
                         let mut drops = world_items!(self).block_drops_in(
                             self.pack.assets.registry,
@@ -4041,6 +4056,7 @@ impl Game<'_> {
             ProjectileKind::Arrow { .. }
                 | ProjectileKind::Trident
                 | ProjectileKind::Snowball
+                | ProjectileKind::IceBall
                 | ProjectileKind::Thrown(_)
                 | ProjectileKind::Egg
                 | ProjectileKind::SmallFireball
@@ -4338,6 +4354,7 @@ impl Game<'_> {
             let amount = match p.kind {
                 ProjectileKind::SmallFireball => 5.0,
                 ProjectileKind::LargeFireball { .. } => 6.0,
+                ProjectileKind::IceBall => p.ice_ball_damage(),
                 ProjectileKind::Thrown(t) => t.damage,
                 _ => 0.0,
             };
@@ -4359,6 +4376,7 @@ impl Game<'_> {
                 ProjectileKind::EnderPearl
                     | ProjectileKind::Egg
                     | ProjectileKind::Snowball
+                    | ProjectileKind::IceBall
                     | ProjectileKind::Thrown(_)
                     | ProjectileKind::LargeFireball { .. }
             ) {
@@ -4626,8 +4644,11 @@ impl Game<'_> {
                 self.thrown_break_event(p.id, atp);
                 self.item_burst(atp, "minecraft:snowball");
             }
-            // a mod's copy of Snowball: its damage to anything it hits.
-            (ProjectileKind::Thrown(t), hit) => {
+            (kind @ (ProjectileKind::IceBall | ProjectileKind::Thrown(_)), hit) => {
+                let (item, damage) = match kind {
+                    ProjectileKind::Thrown(t) => (t.item, t.damage),
+                    _ => ("minecraft:ice_ball", p.ice_ball_damage()),
+                };
                 match hit {
                     Hit::Entity {
                         who: Who::Mob(id), ..
@@ -4637,7 +4658,7 @@ impl Game<'_> {
                             .mobs
                             .iter_mut()
                             .find(|m| m.id == id)
-                            .is_some_and(|m| m.damage_projectile(t.damage, source, aim, push));
+                            .is_some_and(|m| m.damage_projectile(damage, source, aim, push));
                         if hurt {
                             self.player_hurt_mob(p, id);
                         }
@@ -4648,24 +4669,29 @@ impl Game<'_> {
                         {
                             let victim = self.mob_entity(m);
                             let direct = horizon_client::advancements::EntityView {
-                                kind: t.id.into(),
+                                kind: kind.id().into(),
                                 position: [p.position.x, p.position.y, p.position.z],
                                 ..Default::default()
                             };
-                            self.player_hit(&victim, "minecraft:thrown", Some(direct), t.damage);
+                            self.player_hit(&victim, "minecraft:thrown", Some(direct), damage);
                         }
                     }
                     // Player.hurtServer takes no 0 damage.
                     Hit::Entity {
                         who: Who::Player, ..
-                    } if t.damage > 0.0 => {
+                    } if damage > 0.0 => {
                         let from = [p.previous.x, p.previous.y, p.previous.z];
-                        self.mob_hits_player(t.damage, from, "minecraft:thrown");
+                        self.mob_hits_player(damage, from, "minecraft:thrown");
                     }
                     _ => {}
                 }
                 self.thrown_break_event(p.id, atp);
-                self.item_burst(atp, t.item);
+                self.item_burst(atp, item);
+                if matches!(kind, ProjectileKind::IceBall) {
+                    let pitch = 0.4 / (self.world.random.next_float() * 0.4 + 0.8);
+                    self.audio
+                        .play("minecraft:entity.ice_ball.break", Some(atp), 0.5, pitch);
+                }
             }
             (ProjectileKind::Egg, hit) => {
                 if let Hit::Entity {
@@ -6063,6 +6089,7 @@ impl Game<'_> {
         let item = &*stack.item;
         let kind = match item {
             "minecraft:snowball" => ProjectileKind::Snowball,
+            "minecraft:ice_ball" => ProjectileKind::IceBall,
             "minecraft:egg" | "minecraft:blue_egg" | "minecraft:brown_egg" => ProjectileKind::Egg,
             "minecraft:ender_pearl" => ProjectileKind::EnderPearl,
             "minecraft:wind_charge" => {
@@ -6109,6 +6136,7 @@ impl Game<'_> {
             ProjectileKind::Snowball | ProjectileKind::Thrown(_) => {
                 "minecraft:entity.snowball.throw"
             }
+            ProjectileKind::IceBall => "minecraft:entity.ice_ball.throw",
             ProjectileKind::Egg => "minecraft:entity.egg.throw",
             _ => "minecraft:entity.ender_pearl.throw",
         };
@@ -7011,6 +7039,7 @@ fn is_item_billboard(kind: &ProjectileKind) -> bool {
     matches!(
         kind,
         ProjectileKind::Snowball
+            | ProjectileKind::IceBall
             | ProjectileKind::Egg
             | ProjectileKind::EnderPearl
             | ProjectileKind::SmallFireball
@@ -7558,7 +7587,7 @@ mod knockback_tests {
     /// knockback resistance and before the motion changes; a mod's strength or
     /// direction pushes, a cancel pushes nothing, and without a mod in the way
     /// the push is vanilla's. Needs the prepared data in
-    /// `.local/horizon-client/26.3`; skipped without it.
+    /// `.local/horizon-client/26.4`; skipped without it.
     #[test]
     fn the_native_knockback_hook_changes_or_cancels_a_players_push() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

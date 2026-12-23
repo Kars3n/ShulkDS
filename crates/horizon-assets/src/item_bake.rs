@@ -217,12 +217,14 @@ impl Side {
 }
 
 /// `ItemModelGenerator.bakeExtrudedSprite` for one layer: the front and back
-/// faces and one thin face per opaque/transparent pixel edge. The native
+/// faces and the merged thin side faces of `bakeSideFaces`. The native
 /// client collects the sides in a hash set, so their order is unspecified;
-/// they are emitted sorted by pixel here.
+/// they are emitted sorted by run here.
 fn extrude_layer(mask: &SpriteMask, material: &Material, layer: i32) -> Result<Vec<ModelQuad>> {
-    let from = [0.0, 0.0, 7.5];
-    let to = [16.0, 16.0, 8.5];
+    // 26.4 `bakeExtrudedSprite`: the front and back faces sit 0.01 inside
+    // MIN_Z/MAX_Z (`NORTH_AND_SOUTH_FACE_INSET`), whatever the layer.
+    let from = [0.0, 0.0, 7.51];
+    let to = [16.0, 16.0, 8.49];
     let mut quads = vec![
         bake_flat_face(
             from,
@@ -241,35 +243,91 @@ fn extrude_layer(mask: &SpriteMask, material: &Material, layer: i32) -> Result<V
             layer,
         )?,
     ];
+    quads.extend(side_faces(mask, material, layer)?);
+    Ok(quads)
+}
+
+/// `ItemModelGenerator.getSideFaces` + `bakeSideFaces` (26.4): per unique frame, UP
+/// and DOWN edges merge into horizontal runs along their row and LEFT and RIGHT
+/// edges into vertical runs down their column; identical runs from several frames
+/// dedup (vanilla collects them in a hash set, so their order is unspecified).
+fn side_faces(mask: &SpriteMask, material: &Material, layer: i32) -> Result<Vec<ModelQuad>> {
     let (width, height) = (mask.width as i64, mask.height as i64);
     let mut faces = BTreeSet::new();
     for frame in 0..mask.frames.len() {
         for y in 0..height {
+            let (mut up, mut down) = (None, None);
             for x in 0..width {
-                if mask.transparent(frame, x, y) {
-                    continue;
-                }
-                for side in [Side::Up, Side::Down, Side::Left, Side::Right] {
-                    let (sx, sy) = side.step();
-                    if mask.transparent(frame, x - sx, y - sy) {
-                        faces.insert((y, x, side));
+                let opaque = !mask.transparent(frame, x, y);
+                if opaque && mask.transparent(frame, x, y - 1) {
+                    if up.is_none() {
+                        up = Some(x);
                     }
+                } else if let Some(start) = up.take() {
+                    faces.insert((Side::Up, start, y, x - 1, y));
                 }
+                if opaque && mask.transparent(frame, x, y + 1) {
+                    if down.is_none() {
+                        down = Some(x);
+                    }
+                } else if let Some(start) = down.take() {
+                    faces.insert((Side::Down, start, y, x - 1, y));
+                }
+            }
+            if let Some(start) = up {
+                faces.insert((Side::Up, start, y, width - 1, y));
+            }
+            if let Some(start) = down {
+                faces.insert((Side::Down, start, y, width - 1, y));
+            }
+        }
+        for x in 0..width {
+            let (mut left, mut right) = (None, None);
+            for y in 0..height {
+                let opaque = !mask.transparent(frame, x, y);
+                if opaque && mask.transparent(frame, x - 1, y) {
+                    if left.is_none() {
+                        left = Some(y);
+                    }
+                } else if let Some(start) = left.take() {
+                    faces.insert((Side::Left, x, start, x, y - 1));
+                }
+                if opaque && mask.transparent(frame, x + 1, y) {
+                    if right.is_none() {
+                        right = Some(y);
+                    }
+                } else if let Some(start) = right.take() {
+                    faces.insert((Side::Right, x, start, x, y - 1));
+                }
+            }
+            if let Some(start) = left {
+                faces.insert((Side::Left, x, start, x, height - 1));
+            }
+            if let Some(start) = right {
+                faces.insert((Side::Right, x, start, x, height - 1));
             }
         }
     }
     let x_scale = 16.0 / mask.width as f32;
     let y_scale = 16.0 / mask.height as f32;
-    for (y, x, side) in faces {
-        let (x, y) = (x as f32, y as f32);
-        let u0 = x + 0.1;
-        let u1 = x + 1.0 - 0.1;
+    let layer_offset = 0.001 * layer as f32;
+    let min_z = 7.5 - layer_offset;
+    let max_z = 8.5 + layer_offset;
+    let mut quads = Vec::new();
+    for (side, start_x0, start_y0, end_x0, end_y0) in faces {
+        let (mut start_x, mut start_y, mut end_x, mut end_y) = (
+            start_x0 as f32,
+            start_y0 as f32,
+            end_x0 as f32,
+            end_y0 as f32,
+        );
+        let u0 = start_x + 0.01;
+        let u1 = end_x + 1.0 - 0.01;
         let (v0, v1) = if matches!(side, Side::Up | Side::Down) {
-            (y + 0.1, y + 1.0 - 0.1)
+            (start_y + 0.01, end_y + 1.0 - 0.01)
         } else {
-            (y + 1.0 - 0.1, y + 0.1)
+            (end_y + 1.0 - 0.01, start_y + 0.01)
         };
-        let (mut start_x, mut start_y, mut end_x, mut end_y) = (x, y, x, y);
         match side {
             Side::Up => end_x += 1.0,
             Side::Down => {
@@ -288,13 +346,19 @@ fn extrude_layer(mask: &SpriteMask, material: &Material, layer: i32) -> Result<V
         end_x *= x_scale;
         start_y *= y_scale;
         end_y *= y_scale;
+        let (step_x, step_y) = side.step();
+        let (step_x, step_y) = (step_x as f32, step_y as f32);
+        start_x -= step_x * layer_offset;
+        end_x -= step_x * layer_offset;
+        start_y -= step_y * layer_offset;
+        end_y -= step_y * layer_offset;
         start_y = 16.0 - start_y;
         end_y = 16.0 - end_y;
         let (from, to) = match side {
-            Side::Up => ([start_x, start_y, 7.5], [end_x, start_y, 8.5]),
-            Side::Down => ([start_x, end_y, 7.5], [end_x, end_y, 8.5]),
-            Side::Left => ([start_x, start_y, 7.5], [start_x, end_y, 8.5]),
-            Side::Right => ([end_x, start_y, 7.5], [end_x, end_y, 8.5]),
+            Side::Up => ([start_x, start_y, min_z], [end_x, start_y, max_z]),
+            Side::Down => ([start_x, end_y, min_z], [end_x, end_y, max_z]),
+            Side::Left => ([start_x, start_y, min_z], [start_x, end_y, max_z]),
+            Side::Right => ([end_x, start_y, min_z], [end_x, end_y, max_z]),
         };
         quads.push(bake_flat_face(
             from,
@@ -350,9 +414,9 @@ mod tests {
     #[test]
     fn baking_by_name_falls_back_to_the_missing_model() {
         let library = library();
-        // Front, back, and the 8 unit edges around the L of 3 opaque pixels.
+        // Front, back, and the 6 merged edge runs around the L of 3 opaque pixels.
         let stick = bake_item_model(&library, &Sprites, "item/stick").unwrap();
-        assert_eq!(stick.quads.len(), 10);
+        assert_eq!(stick.quads.len(), 8);
         // An unknown sprite bakes as the missing sprite.
         let slab = bake_item_model(&library, &Sprites, "block/slab").unwrap();
         assert_eq!(slab.quads.len(), 2);

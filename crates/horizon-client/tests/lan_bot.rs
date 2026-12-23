@@ -67,15 +67,7 @@ struct Bot {
 impl Bot {
     fn recv_play(&mut self) -> Result<C, String> {
         let (id, payload) = self.c.recv().map_err(|e| e.to_string())?;
-        match C::decode(id, &payload) {
-            Ok(p) => Ok(p),
-            // The command tree has argument nodes the client side does not decode.
-            Err(e) if id == horizon_protocol::ids::play::clientbound::COMMANDS => {
-                let _ = e;
-                Ok(C::Unknown(id, payload))
-            }
-            Err(e) => Err(format!("packet {id}: {e}")),
-        }
+        C::decode(id, &payload).map_err(|e| format!("packet {id}: {e}"))
     }
     fn send(&mut self, p: S) {
         self.c.send(&p.encode()).unwrap();
@@ -106,20 +98,44 @@ fn connect(port: u16, name: &str, known_pack: bool) -> Result<Bot, String> {
         .encode(),
     )
     .map_err(e)?;
+    let mut threshold = None;
     loop {
         let (id, payload) = c.recv().map_err(e)?;
         match login::Clientbound::decode(id, &payload).map_err(e)? {
-            login::Clientbound::Compression(p) => c.set_compression(p.threshold),
+            login::Clientbound::SetupCompression(p) => threshold = Some(p.threshold),
             login::Clientbound::LoginFinished(p) => {
                 assert_eq!(p.profile.name, name);
                 assert_eq!(p.profile.uuid, offline_uuid(name));
-                c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())
-                    .map_err(e)?;
+                assert_eq!(
+                    p.options & horizon_protocol::crypto::OPTION_COMPRESSION != 0,
+                    threshold.is_some()
+                );
+                horizon_protocol::login_client::apply_connection_options(
+                    &mut c,
+                    p.options,
+                    threshold,
+                    None,
+                    &login::Serverbound::LoginAcknowledged(Empty).encode(),
+                )
+                .map_err(e)?;
                 break;
             }
             login::Clientbound::Disconnect(d) => return Err(d.reason_json),
             other => return Err(format!("unexpected login packet {other:?}")),
         }
+    }
+    for (channel, data) in [
+        ("minecraft:brand", b"\x07vanilla".to_vec()),
+        ("minecraft:mod_list", vec![0]),
+    ] {
+        c.send(
+            &cfg::Serverbound::CustomPayload(cfg::CustomPayload {
+                channel: channel.into(),
+                data,
+            })
+            .encode(),
+        )
+        .map_err(e)?;
     }
     c.send(&cfg::Serverbound::ClientInformation(ClientInformation::new(4)).encode())
         .map_err(e)?;
@@ -746,7 +762,7 @@ fn a_signed_in_hosts_lan_authenticates_guests_but_not_its_own_player() {
     let lan = Lan::start_with(sync, net).unwrap();
     let guest = Connection::connect("127.0.0.1", lan.port, Duration::from_secs(5)).unwrap();
     match first_login_packet(guest, lan.port, "Guest") {
-        login::Clientbound::Hello(h) => assert!(h.should_authenticate),
+        login::Clientbound::Key(h) => assert!(h.should_authenticate),
         other => panic!("expected an encryption request, got {other:?}"),
     }
     let owner = Connection::local(lan.connect_local().unwrap());
@@ -1272,8 +1288,14 @@ fn changed_biomes_reach_the_players_that_see_the_column() {
     assert_eq!(packet.chunks.len(), 1, "only the column the player sees");
     assert_eq!(packet.chunks[0].pos, [0, 0]);
     let sections = packet.chunks[0].biomes(24, 7).unwrap();
-    // Section 4 (y 0..16), cell (x 1, y 1, z 2).
-    assert_eq!(sections[4].get(1 << 4 | 2 << 2 | 1), 5);
+    // The 26.4 palette carries one entry per block in the changed quart cell.
+    for y in 4..8 {
+        for z in 8..12 {
+            for x in 4..8 {
+                assert_eq!(sections[4].get(y << 8 | z << 4 | x), 5);
+            }
+        }
+    }
     assert_eq!(sections[4].get(0), 0);
     assert!(
         sections

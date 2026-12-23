@@ -187,6 +187,7 @@ pub fn family(s: Species) -> Family {
         S::Zombie
         | S::Husk
         | S::Drowned
+        | S::Frostbite
         | S::ZombieVillager
         | S::Skeleton
         | S::Stray
@@ -515,6 +516,7 @@ pub fn is_monster(s: Species) -> bool {
         S::Zombie
             | S::Husk
             | S::Drowned
+            | S::Frostbite
             | S::ZombieVillager
             | S::ZombifiedPiglin
             | S::Giant
@@ -1187,10 +1189,13 @@ fn can_freeze(m: &Mob, w: &MobWorld) -> bool {
     {
         return false;
     }
+    !wears_freeze_immune(m, w)
+}
+pub(super) fn wears_freeze_immune(m: &Mob, w: &MobWorld) -> bool {
     let immune = w
         .items
         .and_then(|i| i.item_tags.get("minecraft:freeze_immune_wearables"));
-    ![&m.extra.head, &m.extra.chest, &m.extra.legs, &m.extra.feet]
+    [&m.extra.head, &m.extra.chest, &m.extra.legs, &m.extra.feet]
         .into_iter()
         .flatten()
         .any(|item| immune.is_some_and(|t| t.contains(&**item)))
@@ -1759,6 +1764,7 @@ fn custom_server_ai_step(m: &mut Mob, cx: &mut Cx) {
         Species::Zombie
         | Species::Husk
         | Species::Drowned
+        | Species::Frostbite
         | Species::ZombieVillager
         | Species::Skeleton
         | Species::Stray
@@ -2358,6 +2364,7 @@ pub fn after_hurt(m: &mut Mob, source: &Damage) {
         Species::Zombie
         | Species::Husk
         | Species::Drowned
+        | Species::Frostbite
         | Species::ZombieVillager
         | Species::ZombifiedPiglin => super::undead::after_hurt(m, source),
         // NeutralMob: an iron golem hit by the player stays angry a while.
@@ -2786,6 +2793,7 @@ pub fn step_sound(
         S::Zombie | S::ZombifiedPiglin => quiet("entity.zombie.step"),
         S::Husk => quiet("entity.husk.step"),
         S::Drowned => quiet("entity.drowned.step"),
+        S::Frostbite => quiet("entity.frostbite.step"),
         S::ZombieVillager => quiet("entity.zombie_villager.step"),
         // Camel.playStepSound and CamelHusk.playStepSound: sand and concrete
         // powder have their own step.
@@ -3063,6 +3071,7 @@ mod hit_effect_tests {
         let cases = [
             ("minecraft:cave_spider", "minecraft:poison", 140),
             ("minecraft:husk", "minecraft:hunger", 140),
+            ("minecraft:frostbite", "minecraft:freezing", 60),
             ("minecraft:wither_skeleton", "minecraft:wither", 200),
         ];
         let mut carried: Vec<(&str, Option<(u32, &'static str, i32, i32)>)> = Vec::new();

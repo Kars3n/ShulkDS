@@ -31,7 +31,7 @@ impl Fixture {
                     "Data",
                     Tag::compound([
                         ("LevelName", Tag::String(name.into())),
-                        ("DataVersion", Tag::Int(horizon_world::DATA_VERSION)),
+                        ("DataVersion", Tag::Int(horizon_world::WORLD_DATA_VERSION)),
                         ("GameType", Tag::Int(1)),
                         ("allowCommands", Tag::Byte(1)),
                         (
@@ -40,7 +40,7 @@ impl Fixture {
                         ),
                         (
                             "Version",
-                            Tag::compound([("Name", Tag::String("26.3".into()))]),
+                            Tag::compound([("Name", Tag::String("26.4".into()))]),
                         ),
                         ("UnmodeledData", Tag::Long(987654321)),
                     ]),
@@ -1390,7 +1390,7 @@ fn world_list_names_every_game_mode_and_hardcore_in_red() {
                     ),
                     (
                         "Version",
-                        Tag::compound([("Name", Tag::String("26.3".into()))]),
+                        Tag::compound([("Name", Tag::String("26.4".into()))]),
                     ),
                 ]),
             )]),
@@ -1404,14 +1404,14 @@ fn world_list_names_every_game_mode_and_hardcore_in_red() {
     let info = |folder: &str| world_info(worlds.iter().find(|w| w.folder == folder).unwrap());
 
     let hardcore = info("Hardcore");
-    assert_eq!(hardcore.plain(), "Hardcore Mode, Version: 26.3");
+    assert_eq!(hardcore.plain(), "Hardcore Mode, Version: 26.4");
     assert_eq!(hardcore.spans[0].text, "Hardcore Mode");
     assert_eq!(hardcore.spans[0].style.color, Some(0xFF0000));
     assert!(hardcore.spans[1..].iter().all(|s| s.style.color.is_none()));
-    assert_eq!(info("Adventure").plain(), "Adventure Mode, Version: 26.3");
-    assert_eq!(info("Spectator").plain(), "Spectator Mode, Version: 26.3");
+    assert_eq!(info("Adventure").plain(), "Adventure Mode, Version: 26.4");
+    assert_eq!(info("Spectator").plain(), "Spectator Mode, Version: 26.4");
     let creative = info("Creative");
-    assert_eq!(creative.plain(), "Creative Mode, Commands, Version: 26.3");
+    assert_eq!(creative.plain(), "Creative Mode, Commands, Version: 26.4");
     assert!(creative.spans.iter().all(|s| s.style.color.is_none()));
 }
 
@@ -1916,7 +1916,7 @@ fn optimizing_without_a_backup_upgrades_chunks_and_returns_to_the_list() {
         }
     ));
     assert!(f.title.optimize.is_none());
-    assert_eq!(chunk_version(&file), horizon_world::DATA_VERSION);
+    assert_eq!(chunk_version(&file), horizon_world::WORLD_DATA_VERSION);
 }
 
 #[test]
@@ -1933,7 +1933,7 @@ fn optimizing_after_a_backup_starts_when_the_backup_is_done() {
     assert!(matches!(f.title.mode, Mode::Optimize { .. }));
     assert!(f.title.toast.is_some());
     wait_while_optimizing(&mut f);
-    assert_eq!(chunk_version(&file), horizon_world::DATA_VERSION);
+    assert_eq!(chunk_version(&file), horizon_world::WORLD_DATA_VERSION);
 }
 
 #[test]
@@ -1990,7 +1990,7 @@ fn a_finished_optimization_stamps_the_level_data() {
     wait_while_optimizing(&mut f);
     let root = crate::save::read_dat(&path).unwrap();
     let version = root.get("Data").and_then(|d| d.get("DataVersion"));
-    assert!(matches!(version, Some(Tag::Int(v)) if *v == horizon_world::DATA_VERSION));
+    assert!(matches!(version, Some(Tag::Int(v)) if *v == horizon_world::WORLD_DATA_VERSION));
 }
 
 /// `AbstractButton.extractDefaultLabel`: a label too wide for its button is

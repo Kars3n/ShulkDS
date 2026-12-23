@@ -9,7 +9,7 @@
 //! The executor is modelled as running every channel task immediately (the
 //! sound thread keeps up between ticks); a channel's own end is reported by the
 //! backend through `stopped`.
-use crate::sound_events::{INTENTIONALLY_EMPTY, Sentinel, Sound, SoundRegistry};
+use crate::sound_events::{Sound, SoundRegistry};
 use horizon_core::random::LegacyRandom;
 use std::collections::HashMap;
 
@@ -147,11 +147,13 @@ pub struct SoundInstance {
     pub ticking: Ticking,
     /// `AbstractTickableSoundInstance.stopped`.
     pub stopped: bool,
-    /// `sound` after `getOrResolve`, or the sound a caller chose for the
+    /// `sound` after `resolveAndSelectSound`, or the sound a caller chose for the
     /// instance (the Music page's off tracks: `resolve` keeps both).
     pub sound: Option<Sound>,
-    /// `soundEvent != null` after `getOrResolve`, and its subtitle.
+    /// `soundEvent != null` after `resolveAndSelectSound`, and its subtitle.
     pub event: Option<Option<String>>,
+    /// A preselected music track stays selected when played again.
+    chosen: bool,
 }
 impl SoundInstance {
     #[allow(clippy::too_many_arguments)]
@@ -183,6 +185,7 @@ impl SoundInstance {
             stopped: false,
             sound: None,
             event: None,
+            chosen: false,
         }
     }
     /// `new SimpleSoundInstance(sound, source, volume, pitch, random, x, y, z)`.
@@ -521,7 +524,7 @@ impl SoundInstance {
     pub fn tickable(&self) -> bool {
         self.ticking != Ticking::No
     }
-    /// `AbstractSoundInstance.getVolume` (after `getOrResolve`).
+    /// `AbstractSoundInstance.getVolume` (after `resolveAndSelectSound`).
     pub fn get_volume(&mut self) -> f32 {
         let sample = match &self.sound {
             Some(s) => s.volume.sample(&mut self.random),
@@ -854,7 +857,8 @@ impl SoundEngine {
     }
     /// Hand an instance to the engine. A retained instance stays until
     /// `release`; others go once the engine no longer refers to them.
-    pub fn add(&mut self, instance: SoundInstance, retain: bool) -> InstanceId {
+    pub fn add(&mut self, mut instance: SoundInstance, retain: bool) -> InstanceId {
+        instance.chosen = instance.sound.is_some() && instance.event.is_some();
         let id = self.next_instance;
         self.next_instance += 1;
         self.instances.insert(id, instance);
@@ -1058,31 +1062,36 @@ impl SoundEngine {
             range: Self::range(i.relative, i.attenuation, distance),
         });
     }
-    /// `getOrResolve`.
-    pub fn resolve(&mut self, id: InstanceId) {
+    /// `AbstractSoundInstance.resolveAndSelectSound`: picks the event's sound
+    /// with the instance's random and keeps it with the event; false (and no
+    /// sound kept) when the event is not registered or has nothing to play.
+    /// A caller that chose the exact sound (the Music page) resolved it
+    /// itself, with `sound_except`, and it stands.
+    pub fn resolve(&mut self, id: InstanceId) -> bool {
         let Some(instance) = self.instances.get_mut(&id) else {
-            return;
+            return false;
         };
-        if instance.identifier == INTENTIONALLY_EMPTY {
-            instance.sound = Some(Sound::intentionally_empty());
-            instance.event = Some(None);
-            return;
+        if instance.chosen && instance.sound.is_some() {
+            return true;
         }
-        // A caller that chose the exact sound (the Music page) resolved it
-        // itself, with `sound_except`: `getOrResolve` runs once.
-        if instance.sound.is_some() && instance.event.is_some() {
-            return;
-        }
-        match self.registry.get(&instance.identifier) {
+        let Some(event) = self.registry.get(&instance.identifier) else {
+            instance.event = None;
+            instance.sound = None;
+            return false;
+        };
+        match self
+            .registry
+            .sound(&instance.identifier, &mut instance.random)
+        {
+            Some(sound) => {
+                instance.event = Some(event.subtitle.clone());
+                instance.sound = Some(sound);
+                true
+            }
             None => {
                 instance.event = None;
-                instance.sound = Some(Sound::empty());
-            }
-            Some(event) => {
-                instance.event = Some(event.subtitle.clone());
-                instance.sound = self
-                    .registry
-                    .sound(&instance.identifier, &mut instance.random);
+                instance.sound = None;
+                false
             }
         }
     }
@@ -1106,15 +1115,16 @@ impl SoundEngine {
         if !self.loaded || !self.instances.contains_key(&id) {
             return PlayResult::NotStarted;
         }
-        self.resolve(id);
+        if !self.resolve(id) {
+            return PlayResult::NotStarted;
+        }
         let instance = &self.instances[&id];
         let Some(subtitle) = instance.event.clone() else {
             return PlayResult::NotStarted;
         };
-        let sound = instance.sound.clone().unwrap_or_else(Sound::empty);
-        if sound.sentinel != Sentinel::None {
+        let Some(sound) = instance.sound.clone() else {
             return PlayResult::NotStarted;
-        }
+        };
         let instance = self.instances.get_mut(&id).expect("present");
         let instance_volume = instance.get_volume();
         let attenuation_distance = sound.attenuation_distance(instance_volume);
@@ -1591,6 +1601,43 @@ mod tests {
         s.tick(&ctx);
         assert_eq!(s.volume, 0.0);
         assert!(!s.stopped);
+    }
+    /// `AbstractSoundInstance.resolveAndSelectSound` picks the sound again each time an
+    /// instance plays (a replayed instance can land on another variant, with
+    /// its own volume); only a sound the caller chose stays.
+    #[test]
+    fn an_instance_resolves_again_at_each_play_unless_its_sound_was_chosen() {
+        let mut registry = SoundRegistry::default();
+        registry.add_file(
+            "minecraft",
+            br#"{"block.note": {"sounds": ["note/a", {"name": "note/b", "volume": 0.4}]}}"#,
+            &|_, _| true,
+        );
+        let picks = |chosen: bool| {
+            let mut engine = SoundEngine::new(registry.clone());
+            let mut instance =
+                SoundInstance::for_ui("minecraft:block.note", 1.0, 1.0, LegacyRandom::new(3));
+            if chosen {
+                instance.sound = registry.sound("minecraft:block.note", &mut LegacyRandom::new(3));
+                instance.event = Some(None);
+            }
+            let id = engine.add(instance, true);
+            let mut seen = std::collections::BTreeSet::new();
+            for _ in 0..64 {
+                engine.resolve(id);
+                seen.insert(
+                    engine.instances[&id]
+                        .sound
+                        .as_ref()
+                        .unwrap()
+                        .location
+                        .clone(),
+                );
+            }
+            seen.len()
+        };
+        assert_eq!(picks(false), 2, "both variants come up across plays");
+        assert_eq!(picks(true), 1, "the chosen sound is kept");
     }
     #[test]
     fn world_sounds_leave_channels_for_the_listener_only_with_the_extra() {

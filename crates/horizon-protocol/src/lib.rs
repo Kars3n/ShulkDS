@@ -14,6 +14,8 @@ pub mod frame;
 pub mod hash_ops;
 pub mod ids;
 pub mod item;
+pub mod login_client;
+pub mod login_server;
 pub mod mod_list;
 pub mod mod_net;
 pub mod packets;

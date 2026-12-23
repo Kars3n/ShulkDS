@@ -129,9 +129,20 @@ fn write(path: &Path, root: &NamedTag) -> std::io::Result<()> {
     std::fs::rename(tmp, path)
 }
 
-/// ServerAddress.parseString: `host`, `host:port` or `[v6]:port`; default 25565.
-pub fn parse_address(text: &str) -> Option<(String, u16)> {
+/// Player-supplied id and query properties are part of the 26.4 handshake.
+/// Only the middle part goes to the resolver.
+fn address_parts(text: &str) -> (Option<&str>, &str, &str) {
     let text = text.trim();
+    let (authority, query) = text.rsplit_once('?').unwrap_or((text, ""));
+    let (user, address) = authority
+        .split_once('@')
+        .map_or((None, authority), |(user, address)| (Some(user), address));
+    (user, address, query)
+}
+
+/// ServerAddress.parseString: `[id@]host[:port][?query]` or bracketed IPv6.
+pub fn parse_address(text: &str) -> Option<(String, u16)> {
+    let (_, text, _) = address_parts(text);
     if text.is_empty() {
         return None;
     }
@@ -142,18 +153,75 @@ pub fn parse_address(text: &str) -> Option<(String, u16)> {
             None if tail.is_empty() => 25565,
             None => return None,
         };
-        return Some((host.to_owned(), port));
+        return host.contains(':').then(|| (host.to_owned(), port));
     }
     match text.rsplit_once(':') {
+        Some(("", _)) => None,
         Some((host, port)) if !host.contains(':') => Some((host.to_owned(), port.parse().ok()?)),
         Some(_) => Some((text.to_owned(), 25565)),
         None => Some((text.to_owned(), 25565)),
     }
 }
 
+/// ServerConnectionDetails.remoteConnection and hostForIntentPacket. Only an
+/// actual SRV redirect can supply the reserved `_o` origin property.
+pub fn intention_host(text: &str, resolved_host: &str, resolved_port: u16) -> Option<String> {
+    let (host, port) = parse_address(text)?;
+    let (user, _, query) = address_parts(text);
+    let redirected = host != resolved_host || port != resolved_port;
+    let mut encoded = form_urlencoded::Serializer::new(String::new());
+    for (key, value) in form_urlencoded::parse(query.as_bytes()) {
+        if key == "_o" || (user.is_some() && key == "_id") {
+            continue;
+        }
+        if value.is_empty() {
+            encoded.append_key_only(&key);
+        } else {
+            encoded.append_pair(&key, &value);
+        }
+    }
+    if let Some(user) = user {
+        if user.is_empty() {
+            encoded.append_key_only("_id");
+        } else {
+            encoded.append_pair("_id", user);
+        }
+    }
+    if redirected {
+        encoded.append_pair("_o", &format!("{host}:{port}"));
+    }
+    let properties = encoded.finish();
+    let mut result = resolved_host.to_owned();
+    if !properties.is_empty() {
+        result.push('?');
+        result.push_str(&properties);
+    }
+    (result.encode_utf16().count() <= 1024).then_some(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn query_properties_are_sent_in_the_handshake_only() {
+        let address = "Blue Team@[::1]:25570?map=New+York&flag&_id=old&%5Fo=ignored";
+        assert_eq!(parse_address(address), Some(("::1".into(), 25570)));
+        assert_eq!(
+            intention_host(address, "::1", 25570).as_deref(),
+            Some("::1?map=New+York&flag&_id=Blue+Team"),
+        );
+        assert_eq!(
+            intention_host("example.net?lobby=2", "server.example.net", 1234).as_deref(),
+            Some("server.example.net?lobby=2&_o=example.net%3A25565"),
+        );
+        assert_eq!(parse_address("id@"), None);
+        assert_eq!(parse_address("?lobby=2"), None);
+        assert_eq!(
+            intention_host(&format!("a?{}", "q".repeat(1023)), "a", 25565),
+            None
+        );
+    }
 
     #[test]
     fn servers_dat_round_trips() {

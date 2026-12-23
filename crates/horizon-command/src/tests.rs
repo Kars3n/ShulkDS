@@ -71,6 +71,12 @@ fn reg() -> Registries {
             "minecraft:stone",
         ],
     );
+    registry("minecraft:recipe", &["minecraft:stick"]);
+    registry("minecraft:advancement", &["minecraft:story/root"]);
+    registry(
+        "minecraft:worldgen/structure",
+        &["minecraft:village_plains"],
+    );
     r
 }
 fn run(input: &str) -> CmdResult<(String, Vec<String>)> {
@@ -394,6 +400,10 @@ fn local_coordinates_follow_view() {
         },
     ]);
     assert_eq!(w.position([10.0, 64.0, 3.0], [0.0, 0.0]), [11.0, 5.0, 3.0]);
+    // `Coordinates.parseXZ` (26.4): '^' pairs are local XZ, turned by yaw alone.
+    assert_eq!(run("forceload add ^ ^").unwrap().0, "forceload.add");
+    let p = Coordinates::LocalXZ([0.0, 2.0]).position([0.0, 64.0, 0.0], [0.0, 45.0]);
+    assert!((p[2] - 2.0).abs() < 1e-6 && p[1] == 64.0, "{p:?}");
 }
 
 #[test]

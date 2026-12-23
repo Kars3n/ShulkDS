@@ -496,8 +496,13 @@ impl Mob {
                         && mob.z.floor() == pos.z.floor()
                 }
             };
-            if advance && let Some(p) = &mut self.ai.nav.path {
-                p.advance();
+            if advance {
+                if let Some(p) = &mut self.ai.nav.path {
+                    p.advance();
+                }
+                // `advancePath` restarts the stuck check at the mob's spot.
+                self.ai.nav.last_stuck_check = self.ai.nav.tick;
+                self.ai.nav.last_stuck_pos = mob;
             }
         }
         if let Some(path) = &self.ai.nav.path

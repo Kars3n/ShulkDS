@@ -60,7 +60,7 @@ impl std::fmt::Debug for TreeBlocks {
             .finish_non_exhaustive()
     }
 }
-const DEFAULTS: [&str; 20] = [
+const DEFAULTS: [&str; 21] = [
     "minecraft:cobblestone",
     "minecraft:mossy_cobblestone",
     "minecraft:chest",
@@ -81,6 +81,7 @@ const DEFAULTS: [&str; 20] = [
     "minecraft:cave_air",
     "minecraft:dirt",
     "minecraft:mud",
+    "minecraft:glass",
 ];
 impl TreeBlocks {
     pub(crate) fn build(bindings: &FeatureBlockBindings<'_>) -> Result<Self, DecodeError> {
@@ -270,6 +271,7 @@ impl TreeBlocks {
             Some(d) => Some(i32::from(*d)),
         }
     }
+    /// `Block.defaultBlockState`: the block's default state.
     pub(crate) fn default_state(&self, name: &str) -> Option<BlockStateId> {
         self.defaults.get(name).copied()
     }
@@ -409,16 +411,12 @@ impl PosSet {
     pub(crate) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
+    pub(crate) fn iter(&self) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.0.entries().map(|(key, _)| key.0)
+    }
     /// Iteration order of the native set.
     pub(crate) fn to_vec(&self) -> Vec<[i32; 3]> {
         self.0.entries().map(|(k, _)| k.0).collect()
-    }
-    /// iterator().next() followed by iterator.remove().
-    pub(crate) fn pop_first(&mut self) -> Option<[i32; 3]> {
-        let mut cursor = self.0.cursor();
-        let first = self.0.next_entry(&mut cursor).ok().flatten()?.0.0;
-        self.0.remove_current(&mut cursor).ok()?;
-        Some(first)
     }
 }
 
@@ -453,8 +451,7 @@ mod tests {
             (h ^ (h >> 16)) & 15
         });
         assert_eq!(set.to_vec(), expected);
-        assert_eq!(set.pop_first(), Some(expected[0]));
-        assert!(!set.contains(expected[0]));
+        assert_eq!(set.iter().next(), expected.first().copied());
     }
     #[test]
     fn fisher_yates_matches_native_draw_order() {

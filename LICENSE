@@ -1,11 +1,14 @@
 ShulkDS Combined Distribution License Notice
 
-ShulkDS builds on Horizon and Starling (MIT) and incorporates LGPL-3.0 components
-and assets from Distant Horizons / Distant Horizons for Horizon Client, Legacy4J,
-and Controlify (see THIRD_PARTY_NOTICES.md). Accordingly, ShulkDS's combined
-distribution is provided under the GNU Lesser General Public License v3.0
-(licenses/LGPL-3.0.txt and licenses/GPL-3.0.txt), while original Horizon,
-Starling, and ShulkDS source code remains licensed under the MIT License below.
+ShulkDS builds on the MIT releases of Horizon and Starling. The Minecraft 26.4
+changes adapted from Horizon commit fdbb47cf967baeb810516332a19c79716f27cc39
+are licensed under the GNU Lesser General Public License v3.0 or later.
+The original MIT terms below continue to apply to the existing MIT code.
+
+ShulkDS also incorporates LGPL-3.0 components and assets from Distant Horizons /
+Distant Horizons for Horizon Client, Legacy4J, and Controlify. The combined
+distribution remains under the GNU Lesser General Public License v3.0.
+See THIRD_PARTY_NOTICES.md, licenses/LGPL-3.0.txt and licenses/GPL-3.0.txt.
 
 --------------------------------------------------------------------------------
 

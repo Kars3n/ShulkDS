@@ -769,10 +769,7 @@ impl Items {
                         horizon_world::consumable::Consumable {
                             seconds: cons["consume_seconds"].as_f64().map_or(1.6, |s| s as f32),
                             animation: crate::use_animation::consumable_animation(cons),
-                            sound: cons["sound"]
-                                .as_str()
-                                .unwrap_or("minecraft:entity.generic.eat")
-                                .to_owned(),
+                            sound: cons["sound"].as_str().map(str::to_owned),
                             particles: cons["has_consume_particles"].as_bool().unwrap_or(true),
                             effects: std::mem::take(&mut consume_effects),
                         }
@@ -2169,7 +2166,7 @@ mod bucket_use_tests {
 #[cfg(test)]
 pub(crate) fn prepared_items() -> Option<Items> {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../.local/horizon-client/26.3");
+        .join("../../.local/horizon-client/26.4");
     if !root.join("items.json").exists() {
         return None;
     }

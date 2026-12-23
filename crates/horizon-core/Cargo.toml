@@ -2,7 +2,7 @@
 name = "horizon-core"
 version = "1.0.7"
 edition.workspace = true
-license.workspace = true
+license = "MIT AND LGPL-3.0-or-later"
 rust-version.workspace = true
 description = "Horizon simulation foundations for the pinned vanilla Java Edition target"
 

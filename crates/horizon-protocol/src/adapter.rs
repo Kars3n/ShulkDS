@@ -1,5 +1,5 @@
 //! Speaking to servers of an older release: the first layer of the native protocol adapter (roadmap
-//! `older-servers`). Horizon's packets are 26.3's; a server on another protocol numbers them differently.
+//! `older-servers`). Horizon's packets are 26.4's; a server on another protocol numbers them differently.
 //! This maps packet ids per connection state, both ways. It does not translate packet contents.
 pub mod v26_2;
 
@@ -87,8 +87,8 @@ mod tests {
     use super::*;
     use crate::ids;
 
-    // Expected ids below are read off the 26.2 and 26.3 packets reports by hand
-    // (`version_port.py diff 26.2 26.3`), not from the generated tables.
+    // Expected ids below are read off the 26.2 and 26.4 packets reports by hand
+    // (`version_port.py diff 26.2 26.4`), not from the generated tables.
 
     #[test]
     fn a_26_2_server_is_known_by_its_protocol() {
@@ -104,7 +104,7 @@ mod tests {
     }
 
     #[test]
-    fn renumbered_clientbound_play_packets_reach_their_26_3_ids() {
+    fn renumbered_clientbound_play_packets_reach_their_26_4_ids() {
         let v = ServerVersion::V26_2;
         // keep_alive 44 -> 45, login 49 -> 50, respawn 82 -> 84, clear_dialog 139 -> 142.
         assert_eq!(
@@ -137,7 +137,7 @@ mod tests {
     #[test]
     fn serverbound_packets_26_2_lacks_are_not_sent() {
         let v = ServerVersion::V26_2;
-        // punch is new in 26.3; swing, which 26.2 has at 63, is gone.
+        // punch is new in 26.4; swing, which 26.2 has at 63, is gone.
         assert_eq!(
             v.serverbound_id(State::Play, ids::play::serverbound::PUNCH),
             None

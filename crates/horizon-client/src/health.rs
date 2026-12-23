@@ -602,6 +602,9 @@ impl horizon_world::blocking_rules::TypeMatchWorld for MatchedSets {
     fn source_in_set(&mut self, set: bool) -> io::Result<bool> {
         Ok(set)
     }
+    fn invalid_damage_clamp(&mut self) -> io::Error {
+        io::Error::other("invalid damage clamp range")
+    }
 }
 impl Environment<'_> {
     fn event(&mut self, event: HealthEvent) {
@@ -634,6 +637,9 @@ impl ArmorWorld for Environment<'_> {
     }
     fn modify_armor_effectiveness(&mut self, _: (), _: (), value: f32) -> io::Result<f32> {
         Ok(value)
+    }
+    fn invalid_armor_clamp(&mut self) -> Self::Error {
+        io::Error::other("invalid armor clamp range")
     }
 }
 impl ServerDamageEnvironment<Attributes> for Environment<'_> {
@@ -797,16 +803,22 @@ impl HurtWorld for Environment<'_> {
     fn use_item(&mut self, _: &mut State) -> io::Result<()> {
         Ok(())
     }
-    fn apply_blocking(&mut self, _: &mut State, damage: f32) -> io::Result<f32> {
+    fn apply_blocking(&mut self, state: &mut State, damage: f32) -> io::Result<f32> {
+        Ok(self.apply_blocking_optional(state, damage)?.unwrap_or(0.0))
+    }
+    fn apply_blocking_optional(&mut self, _: &mut State, damage: f32) -> io::Result<Option<f32>> {
         let Some(b) = &self.blocking else {
-            return Ok(0.0);
+            return Ok(None);
         };
-        if damage <= 0.0 || b.bypassed || b.pierce {
-            return Ok(0.0);
+        if damage < 0.0 || b.bypassed || b.pierce {
+            return Ok(None);
         }
-        self.blocked = b.rules.resolve(&mut MatchedSets, damage, b.angle)?;
+        let Some(amount) = b.rules.resolve(&mut MatchedSets, damage, b.angle)? else {
+            return Ok(None);
+        };
+        self.blocked = amount;
         self.fully_blocked = self.blocked >= damage;
-        Ok(self.blocked)
+        Ok(Some(self.blocked))
     }
     fn freeze_hurts_extra(&mut self, _: &mut State) -> io::Result<bool> {
         Ok(false)
@@ -930,6 +942,12 @@ impl PlayerHurtWorld for Environment<'_> {
     }
     fn difficulty(&mut self, _: &mut State) -> io::Result<Difficulty> {
         Ok(self.rules.difficulty)
+    }
+    fn weapon_knocks_back_on_zero_hit(&mut self, _: &mut State) -> io::Result<bool> {
+        // The direct entity's weapon (`DamageSource.getWeaponItem`) is not
+        // carried to this boundary with its item tags; only the snowball's
+        // zero-damage hits take that branch in vanilla (see `Blocking`).
+        Ok(false)
     }
 }
 impl ServerPlayerHurtWorld for Environment<'_> {
@@ -1129,7 +1147,7 @@ mod tests {
         assert!(negative.health == 10.0 && nan.health <= 0.0);
     }
 
-    /// Needs the prepared data in `.local/horizon-client/26.3`; skipped
+    /// Needs the prepared data in `.local/horizon-client/26.4`; skipped
     /// without it.
     #[test]
     fn the_native_damage_hook_changes_or_cancels_a_players_hit() {

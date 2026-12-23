@@ -317,8 +317,19 @@ pub fn update(raw: &mut Raw, version: i32) -> Result<(), FixFailed> {
             .to_owned()
         });
     }
-    if version < 4892 {
+    if version < 5117 {
+        // `OptionsForceDefaultGraphicsApiFix`, which 26.4 registers at 5117.
         raw.insert("preferredGraphicsBackend".into(), "default".into());
+    }
+    if version >= 5121 && !raw.contains_key("key_key.socialInteractions") {
+        // ShulkDS keeps its social screen and binding name. Carry over a key
+        // from an options.txt written with vanilla's 26.4 name.
+        rename(
+            raw,
+            "key_key.otherPlayers",
+            "key_key.socialInteractions",
+            |v| v.to_owned(),
+        );
     }
     Ok(())
 }

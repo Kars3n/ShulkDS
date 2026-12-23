@@ -657,6 +657,7 @@ impl Game<'_> {
             | "minecraft:egg"
             | "minecraft:blue_egg"
             | "minecraft:brown_egg"
+            | "minecraft:ice_ball"
             | "minecraft:snowball"
             | "minecraft:experience_bottle"
             | "minecraft:splash_potion"
@@ -1116,6 +1117,7 @@ impl Game<'_> {
                     "minecraft:egg" | "minecraft:blue_egg" | "minecraft:brown_egg" => {
                         ProjectileKind::Egg
                     }
+                    "minecraft:ice_ball" => ProjectileKind::IceBall,
                     _ => ProjectileKind::Snowball,
                 };
                 let mut shot = Projectile::new(kind, at, None);

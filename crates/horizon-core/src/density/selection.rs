@@ -32,16 +32,23 @@ impl DensitySampler for RangeChoiceSampler {
         volume: DensityVolume,
     ) -> Result<(), SampleError> {
         check_exact_buffer(buffer, volume)?;
-        // Vanilla evaluates the in-range branch before the selector in bulk.
-        self.when_in_range.sample_volume(context, buffer, volume)?;
         context.with_buffer(volume.size(), |context, input| {
             self.input.sample_volume(context, input, volume)?;
-            context.with_buffer(volume.size(), |context, outside| {
-                self.when_out_of_range
-                    .sample_volume(context, outside, volume)?;
+            let inside = self.contains(input[0]);
+            let (first, other) = if inside {
+                (&self.when_in_range, &self.when_out_of_range)
+            } else {
+                (&self.when_out_of_range, &self.when_in_range)
+            };
+            first.sample_volume(context, buffer, volume)?;
+            if input.iter().all(|&value| self.contains(value) == inside) {
+                return Ok(());
+            }
+            context.with_buffer(volume.size(), |context, scratch| {
+                other.sample_volume(context, scratch, volume)?;
                 for i in 0..buffer.len() {
-                    if !self.contains(input[i]) {
-                        buffer[i] = outside[i];
+                    if self.contains(input[i]) != inside {
+                        buffer[i] = scratch[i];
                     }
                 }
                 Ok(())
@@ -158,11 +165,16 @@ impl std::error::Error for InvalidIntervals {}
 
 /// Compiled interval selection. Threshold order is preserved, including NaNs
 /// and equal thresholds; sorting and codec validation belong to the compiler.
+/// `single_threshold` selects vanilla's one-threshold sampler, whose bulk
+/// path samples the other branch into one scratch buffer before copying any
+/// differing cells; the multi-threshold sampler instead samples each other
+/// branch lazily at its first differing cell and copies as it goes.
 #[derive(Clone, Debug)]
 pub struct IntervalSelectSampler {
     input: Arc<dyn DensitySampler>,
     thresholds: Vec<f32>,
     branches: Vec<Arc<dyn DensitySampler>>,
+    single_threshold: bool,
 }
 impl IntervalSelectSampler {
     pub fn new(
@@ -177,7 +189,23 @@ impl IntervalSelectSampler {
             input,
             thresholds,
             branches,
+            single_threshold: false,
         })
+    }
+    /// Vanilla's `SingleThresholdSampler`: one threshold, an if-below branch
+    /// (index 0) and an if-above branch (index 1).
+    pub fn new_single_threshold(
+        input: Arc<dyn DensitySampler>,
+        threshold: f32,
+        if_below: Arc<dyn DensitySampler>,
+        if_above: Arc<dyn DensitySampler>,
+    ) -> Self {
+        Self {
+            input,
+            thresholds: vec![threshold],
+            branches: vec![if_below, if_above],
+            single_threshold: true,
+        }
     }
     fn select(&self, value: f32) -> usize {
         self.thresholds
@@ -202,27 +230,55 @@ impl DensitySampler for IntervalSelectSampler {
         volume: DensityVolume,
     ) -> Result<(), SampleError> {
         check_exact_buffer(buffer, volume)?;
-        let total = volume
-            .size()
-            .checked_mul(self.branches.len())
-            .filter(|count| *count <= isize::MAX as usize / size_of::<f32>())
-            .ok_or(DensityError::VolumeTooLarge)?;
-        self.input.sample_volume(context, buffer, volume)?;
-        // Contiguous retained storage replaces a separate allocation per branch.
-        // Each child still receives a slice with exactly the logical volume size.
-        context.with_buffer(total, |context, values| {
-            for (branch, output) in self
-                .branches
-                .iter()
-                .zip(values.chunks_exact_mut(volume.size()))
-            {
-                branch.sample_volume(context, output, volume)?;
+        let volume_size = volume.size();
+        context.with_buffer(volume_size, |context, input| {
+            self.input.sample_volume(context, input, volume)?;
+            let first = self.select(input[0]);
+            self.branches[first].sample_volume(context, buffer, volume)?;
+            let first_diff = (1..volume_size)
+                .find(|&index| self.select(input[index]) != first)
+                .unwrap_or(volume_size);
+            if first_diff == volume_size {
+                return Ok(());
             }
-            // Delay every output selection until all child volumes have returned.
-            for (index, input) in buffer.iter_mut().enumerate() {
-                *input = values[self.select(*input) * volume.size() + index];
+            if self.single_threshold {
+                let other = 1 - first;
+                return context.with_buffer(volume_size, |context, scratch| {
+                    self.branches[other].sample_volume(context, scratch, volume)?;
+                    for index in first_diff..volume_size {
+                        if self.select(input[index]) != first {
+                            buffer[index] = scratch[index];
+                        }
+                    }
+                    Ok(())
+                });
             }
-            Ok(())
+            let others = self.branches.len() - 1;
+            let total = volume_size
+                .checked_mul(others)
+                .filter(|count| *count <= isize::MAX as usize / size_of::<f32>())
+                .ok_or(DensityError::VolumeTooLarge)?;
+            context.with_buffer(total, |context, values| {
+                let mut sampled = vec![false; self.branches.len()];
+                for index in first_diff..volume_size {
+                    let selected = self.select(input[index]);
+                    if selected == first {
+                        continue;
+                    }
+                    let slot = if selected < first {
+                        selected
+                    } else {
+                        selected - 1
+                    };
+                    if !sampled[selected] {
+                        sampled[selected] = true;
+                        let chunk = &mut values[slot * volume_size..(slot + 1) * volume_size];
+                        self.branches[selected].sample_volume(context, chunk, volume)?;
+                    }
+                    buffer[index] = values[slot * volume_size + index];
+                }
+                Ok(())
+            })
         })
     }
 }

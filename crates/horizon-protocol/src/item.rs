@@ -15,7 +15,7 @@ mod skip;
 
 pub use hash::{Names, NoNames};
 
-/// minecraft:data_component_type registry ids (26.3).
+/// minecraft:data_component_type registry ids (26.4).
 pub mod component {
     pub const CUSTOM_DATA: i32 = 0;
     pub const MAX_STACK_SIZE: i32 = 1;
@@ -64,85 +64,86 @@ pub mod component {
     pub const ADDITIONAL_TRADE_COST: i32 = 42;
     pub const BLOCK_TRANSFORMER: i32 = 43;
     pub const VILLAGER_FOOD: i32 = 44;
-    pub const STORED_ENCHANTMENTS: i32 = 45;
-    pub const DYE: i32 = 46;
-    pub const DYED_COLOR: i32 = 47;
-    pub const MAP_ID: i32 = 48;
-    pub const MAP_DECORATIONS: i32 = 49;
-    pub const MAP_POST_PROCESSING: i32 = 50;
-    pub const CHARGED_PROJECTILES: i32 = 51;
-    pub const BUNDLE_CONTENTS: i32 = 52;
-    pub const POTION_CONTENTS: i32 = 53;
-    pub const POTION_DURATION_SCALE: i32 = 54;
-    pub const SUSPICIOUS_STEW_EFFECTS: i32 = 55;
-    pub const WRITABLE_BOOK_CONTENT: i32 = 56;
-    pub const WRITTEN_BOOK_CONTENT: i32 = 57;
-    pub const TRIM: i32 = 58;
-    pub const DEBUG_STICK_STATE: i32 = 59;
-    pub const ENTITY_DATA: i32 = 60;
-    pub const BUCKET_ENTITY_DATA: i32 = 61;
-    pub const BLOCK_ENTITY_DATA: i32 = 62;
-    pub const INSTRUMENT: i32 = 63;
-    pub const PROVIDES_TRIM_MATERIAL: i32 = 64;
-    pub const OMINOUS_BOTTLE_AMPLIFIER: i32 = 65;
-    pub const JUKEBOX_PLAYABLE: i32 = 66;
-    pub const PROVIDES_BANNER_PATTERNS: i32 = 67;
-    pub const RECIPES: i32 = 68;
-    pub const LODESTONE_TRACKER: i32 = 69;
-    pub const FIREWORK_EXPLOSION: i32 = 70;
-    pub const FIREWORKS: i32 = 71;
-    pub const PROFILE: i32 = 72;
-    pub const NOTE_BLOCK_SOUND: i32 = 73;
-    pub const BANNER_PATTERNS: i32 = 74;
-    pub const BASE_COLOR: i32 = 75;
-    pub const POT_DECORATIONS: i32 = 76;
-    pub const CONTAINER: i32 = 77;
-    pub const BLOCK_STATE: i32 = 78;
-    pub const BEES: i32 = 79;
-    pub const SULFUR_CUBE_CONTENT: i32 = 80;
-    pub const LOCK: i32 = 81;
-    pub const CONTAINER_LOOT: i32 = 82;
-    pub const BREAK_SOUND: i32 = 83;
-    pub const COMPOSTABLE: i32 = 84;
-    pub const COOKING_FUEL: i32 = 85;
-    pub const BREWING_FUEL: i32 = 86;
-    pub const MOB_VISIBILITY: i32 = 87;
-    pub const VILLAGER_VARIANT: i32 = 88;
-    pub const WOLF_VARIANT: i32 = 89;
-    pub const WOLF_SOUND_VARIANT: i32 = 90;
-    pub const WOLF_COLLAR: i32 = 91;
-    pub const FOX_VARIANT: i32 = 92;
-    pub const SALMON_SIZE: i32 = 93;
-    pub const PARROT_VARIANT: i32 = 94;
-    pub const TROPICAL_FISH_PATTERN: i32 = 95;
-    pub const TROPICAL_FISH_BASE_COLOR: i32 = 96;
-    pub const TROPICAL_FISH_PATTERN_COLOR: i32 = 97;
-    pub const MOOSHROOM_VARIANT: i32 = 98;
-    pub const RABBIT_VARIANT: i32 = 99;
-    pub const PIG_VARIANT: i32 = 100;
-    pub const PIG_SOUND_VARIANT: i32 = 101;
-    pub const COW_VARIANT: i32 = 102;
-    pub const COW_SOUND_VARIANT: i32 = 103;
-    pub const CHICKEN_VARIANT: i32 = 104;
-    pub const CHICKEN_SOUND_VARIANT: i32 = 105;
-    pub const ZOMBIE_NAUTILUS_VARIANT: i32 = 106;
-    pub const FROG_VARIANT: i32 = 107;
-    pub const HORSE_VARIANT: i32 = 108;
-    pub const PAINTING_VARIANT: i32 = 109;
-    pub const LLAMA_VARIANT: i32 = 110;
-    pub const AXOLOTL_VARIANT: i32 = 111;
-    pub const CAT_VARIANT: i32 = 112;
-    pub const CAT_SOUND_VARIANT: i32 = 113;
-    pub const CAT_COLLAR: i32 = 114;
-    pub const SHEEP_COLOR: i32 = 115;
-    pub const SHULKER_COLOR: i32 = 116;
-    pub const PROVIDES_POTTERY_PATTERN: i32 = 117;
-    pub const SIGN_TEXT_FRONT: i32 = 118;
-    pub const SIGN_TEXT_BACK: i32 = 119;
-    pub const WAXED: i32 = 120;
-    pub const CUSHION_COLOR: i32 = 121;
+    pub const DISPENSE_BEHAVIOR: i32 = 45;
+    pub const STORED_ENCHANTMENTS: i32 = 46;
+    pub const DYE: i32 = 47;
+    pub const DYED_COLOR: i32 = 48;
+    pub const MAP_ID: i32 = 49;
+    pub const MAP_DECORATIONS: i32 = 50;
+    pub const MAP_POST_PROCESSING: i32 = 51;
+    pub const CHARGED_PROJECTILES: i32 = 52;
+    pub const BUNDLE_CONTENTS: i32 = 53;
+    pub const POTION_CONTENTS: i32 = 54;
+    pub const POTION_DURATION_SCALE: i32 = 55;
+    pub const SUSPICIOUS_STEW_EFFECTS: i32 = 56;
+    pub const WRITABLE_BOOK_CONTENT: i32 = 57;
+    pub const WRITTEN_BOOK_CONTENT: i32 = 58;
+    pub const TRIM: i32 = 59;
+    pub const DEBUG_STICK_STATE: i32 = 60;
+    pub const ENTITY_DATA: i32 = 61;
+    pub const BUCKET_ENTITY_DATA: i32 = 62;
+    pub const BLOCK_ENTITY_DATA: i32 = 63;
+    pub const INSTRUMENT: i32 = 64;
+    pub const PROVIDES_TRIM_MATERIAL: i32 = 65;
+    pub const OMINOUS_BOTTLE_AMPLIFIER: i32 = 66;
+    pub const JUKEBOX_PLAYABLE: i32 = 67;
+    pub const PROVIDES_BANNER_PATTERNS: i32 = 68;
+    pub const RECIPES: i32 = 69;
+    pub const LODESTONE_TRACKER: i32 = 70;
+    pub const FIREWORK_EXPLOSION: i32 = 71;
+    pub const FIREWORKS: i32 = 72;
+    pub const PROFILE: i32 = 73;
+    pub const NOTE_BLOCK_SOUND: i32 = 74;
+    pub const BANNER_PATTERNS: i32 = 75;
+    pub const BASE_COLOR: i32 = 76;
+    pub const POT_DECORATIONS: i32 = 77;
+    pub const CONTAINER: i32 = 78;
+    pub const BLOCK_STATE: i32 = 79;
+    pub const BEES: i32 = 80;
+    pub const SULFUR_CUBE_CONTENT: i32 = 81;
+    pub const LOCK: i32 = 82;
+    pub const CONTAINER_LOOT: i32 = 83;
+    pub const BREAK_SOUND: i32 = 84;
+    pub const COMPOSTABLE: i32 = 85;
+    pub const COOKING_FUEL: i32 = 86;
+    pub const BREWING_FUEL: i32 = 87;
+    pub const MOB_VISIBILITY: i32 = 88;
+    pub const VILLAGER_VARIANT: i32 = 89;
+    pub const WOLF_VARIANT: i32 = 90;
+    pub const WOLF_SOUND_VARIANT: i32 = 91;
+    pub const WOLF_COLLAR: i32 = 92;
+    pub const FOX_VARIANT: i32 = 93;
+    pub const SALMON_SIZE: i32 = 94;
+    pub const PARROT_VARIANT: i32 = 95;
+    pub const TROPICAL_FISH_PATTERN: i32 = 96;
+    pub const TROPICAL_FISH_BASE_COLOR: i32 = 97;
+    pub const TROPICAL_FISH_PATTERN_COLOR: i32 = 98;
+    pub const MOOSHROOM_VARIANT: i32 = 99;
+    pub const RABBIT_VARIANT: i32 = 100;
+    pub const PIG_VARIANT: i32 = 101;
+    pub const PIG_SOUND_VARIANT: i32 = 102;
+    pub const COW_VARIANT: i32 = 103;
+    pub const COW_SOUND_VARIANT: i32 = 104;
+    pub const CHICKEN_VARIANT: i32 = 105;
+    pub const CHICKEN_SOUND_VARIANT: i32 = 106;
+    pub const ZOMBIE_NAUTILUS_VARIANT: i32 = 107;
+    pub const FROG_VARIANT: i32 = 108;
+    pub const HORSE_VARIANT: i32 = 109;
+    pub const PAINTING_VARIANT: i32 = 110;
+    pub const LLAMA_VARIANT: i32 = 111;
+    pub const AXOLOTL_VARIANT: i32 = 112;
+    pub const CAT_VARIANT: i32 = 113;
+    pub const CAT_SOUND_VARIANT: i32 = 114;
+    pub const CAT_COLLAR: i32 = 115;
+    pub const SHEEP_COLOR: i32 = 116;
+    pub const SHULKER_COLOR: i32 = 117;
+    pub const PROVIDES_POTTERY_PATTERN: i32 = 118;
+    pub const SIGN_TEXT_FRONT: i32 = 119;
+    pub const SIGN_TEXT_BACK: i32 = 120;
+    pub const WAXED: i32 = 121;
+    pub const CUSHION_COLOR: i32 = 122;
     /// The number of component types; ids at or past it are refused.
-    pub const COUNT: i32 = 122;
+    pub const COUNT: i32 = 123;
 }
 
 /// A written book's content (`WrittenBookContent.STREAM_CODEC`). The raw title
@@ -191,6 +192,7 @@ pub enum Component {
         colors: Vec<i32>,
     },
     TooltipDisplay {
+        split: bool,
         hide: bool,
         hidden: Vec<i32>,
     },
@@ -487,9 +489,11 @@ impl Component {
                 }
             }
             TOOLTIP_DISPLAY => {
+                let split = r.bool()?;
                 let hide = r.bool()?;
                 let n = r.count(r.remaining())?;
                 Self::TooltipDisplay {
+                    split,
                     hide,
                     hidden: (0..n).map(|_| r.varint()).collect::<Result<_>>()?,
                 }
@@ -683,7 +687,12 @@ impl Component {
                 w.varint(colors.len() as i32);
                 colors.iter().for_each(|c| w.i32(*c));
             }
-            Self::TooltipDisplay { hide, hidden } => {
+            Self::TooltipDisplay {
+                split,
+                hide,
+                hidden,
+            } => {
+                w.bool(*split);
                 w.bool(*hide);
                 w.varint(hidden.len() as i32);
                 hidden.iter().for_each(|h| w.varint(*h));
@@ -851,7 +860,7 @@ impl Stack {
         let mut r = Reader::new(bytes);
         let slot = r.varint().ok()?;
         // equipSound: a registry id plus one, or 0 and the sound itself.
-        if r.varint().ok()? == 0 {
+        if r.bool().ok()? && r.varint().ok()? == 0 {
             r.string(32767).ok()?;
             if r.bool().ok()? {
                 r.f32().ok()?;
@@ -1225,7 +1234,18 @@ mod tests {
             .push((component::OMINOUS_BOTTLE_AMPLIFIER, Component::Int(3)));
         let mut w = Writer::new();
         Slot::write(&Some(bottle.clone()), &mut w);
-        assert_eq!(w.data, [1, 0xb0, 0x09, 1, 0, 65, 3]);
+        assert_eq!(
+            w.data,
+            [
+                1,
+                0xb0,
+                0x09,
+                1,
+                0,
+                component::OMINOUS_BOTTLE_AMPLIFIER as u8,
+                3
+            ]
+        );
         round::<Option<Stack>, Slot>(Some(bottle));
         let mut quill = Stack::new(1099, 1);
         quill.added.push((
@@ -1284,7 +1304,18 @@ mod tests {
     fn charged_projectiles_are_item_stack_templates() {
         // A crossbow (id 7) loaded with one arrow (id 9): ChargedProjectiles
         // is a list of ItemStackTemplate, the item before the count.
-        let bytes = [1, 7, 1, 0, 51, 1, 9, 1, 0, 0];
+        let bytes = [
+            1,
+            7,
+            1,
+            0,
+            component::CHARGED_PROJECTILES as u8,
+            1,
+            9,
+            1,
+            0,
+            0,
+        ];
         let stack = Slot::read(&mut Reader::new(&bytes)).unwrap().unwrap();
         assert_eq!(
             stack.component(component::CHARGED_PROJECTILES),
@@ -1299,7 +1330,7 @@ mod tests {
     fn bundle_contents_are_item_stack_templates() {
         // A bundle (id 7) holding 32 of item 9: BundleContents is a list of
         // ItemStackTemplate, as ChargedProjectiles is.
-        let bytes = [1, 7, 1, 0, 52, 1, 9, 32, 0, 0];
+        let bytes = [1, 7, 1, 0, component::BUNDLE_CONTENTS as u8, 1, 9, 32, 0, 0];
         let stack = Slot::read(&mut Reader::new(&bytes)).unwrap().unwrap();
         assert_eq!(
             stack.component(component::BUNDLE_CONTENTS),
@@ -1313,7 +1344,21 @@ mod tests {
     #[test]
     fn filtered_book_pages_are_read_and_kept() {
         // A writable book with one page "hi" and its filtered "**".
-        let bytes = [1, 7, 1, 0, 56, 1, 2, b'h', b'i', 1, 2, b'*', b'*'];
+        let bytes = [
+            1,
+            7,
+            1,
+            0,
+            component::WRITABLE_BOOK_CONTENT as u8,
+            1,
+            2,
+            b'h',
+            b'i',
+            1,
+            2,
+            b'*',
+            b'*',
+        ];
         let stack = Slot::read(&mut Reader::new(&bytes)).unwrap().unwrap();
         assert_eq!(
             stack.component(component::WRITABLE_BOOK_CONTENT),
@@ -1336,8 +1381,8 @@ mod tests {
 
     #[test]
     fn unknown_components_are_errors() {
-        // 122 is past DataComponents' last id (cushion_color, 121).
-        let bytes = [1, 5, 1, 0, 122];
+        // 123 is past DataComponents' last id (cushion_color, 122).
+        let bytes = [1, 5, 1, 0, 123];
         assert!(Slot::read(&mut Reader::new(&bytes)).is_err());
     }
 
@@ -1367,14 +1412,14 @@ mod tests {
 
     #[test]
     fn a_partial_profile_decodes_from_the_wire() {
-        // count 1, item 1, one added component of kind 72 (profile): a partial
+        // count 1, item 1, one added component of kind 73 (profile): a partial
         // profile with an empty name, a UUID, one unsigned texture property
         // and an empty skin patch.
         let uuid = [
             0x7a, 0x5d, 0x6a, 0x1a, 0x30, 0xd7, 0x41, 0x87, 0x88, 0xc5, 0xef, 0xe9, 0x12, 0x01,
             0x89, 0x22,
         ];
-        let mut bytes = vec![1, 1, 1, 0, 72, 0, 1, 0, 1];
+        let mut bytes = vec![1, 1, 1, 0, 73, 0, 1, 0, 1];
         bytes.extend_from_slice(&uuid);
         bytes.extend_from_slice(&[1, 8]);
         bytes.extend_from_slice(b"textures");
@@ -1395,17 +1440,17 @@ mod tests {
 
     #[test]
     fn components_read_past_keep_their_bytes() {
-        // Vanilla 26.3's encoding (tools/test_item_wire_parity.py) of a chestplate's
+        // Vanilla wire samples with 26.4 component IDs of a chestplate's
         // armour trim (decoded: both holders are references), a banner's patterns
         // (one direct), a pot's sherds and a stew's effects: one server's
         // inventory, recipe book and advancements had them.
         for (hex, kind) in [
-            ("01bd0801003a0502", 58),
-            ("01890b01004a02200e000b6d696e6563726166743a7801790b", 74),
-            ("01880301004c01f60801000001be0c0100000001d30c010000", 76),
-            ("01a408010037020f6412a001", 55),
+            ("01bd0801003b0502", 59),
+            ("01890b01004b02200e000b6d696e6563726166743a7801790b", 75),
+            ("01880301004d01f60801000001be0c0100000001d30c010000", 77),
+            ("01a408010038020f6412a001", 56),
             // A goat horn's instrument by reference (InstrumentComponent's holder).
-            ("01bd0801003f02", 63),
+            ("01bd0801004002", 64),
         ] {
             let bytes: Vec<u8> = (0..hex.len())
                 .step_by(2)
@@ -1415,15 +1460,15 @@ mod tests {
             let stack = Slot::read(&mut r).unwrap();
             assert_eq!(r.remaining(), 0, "component {kind}");
             let expected = |c: &Component| match kind {
-                58 => {
+                59 => {
                     *c == Component::Trim {
                         material: 4,
                         pattern: 1,
                     }
                 }
                 // night_vision for 100 ticks, poison for the default 160.
-                55 => *c == Component::StewEffects(vec![(15, 100), (18, 160)]),
-                63 => *c == Component::Instrument(1),
+                56 => *c == Component::StewEffects(vec![(15, 100), (18, 160)]),
+                64 => *c == Component::Instrument(1),
                 _ => matches!(c, Component::Raw(_)),
             };
             assert!(
@@ -1623,6 +1668,7 @@ mod tests {
     fn a_stack_names_its_own_equipment_asset() {
         let mut w = Writer::new();
         w.varint(4);
+        w.bool(true);
         sound_inline(&mut w, "minecraft:item.armor.equip_generic");
         w.bool(true);
         w.string("nexo:ruby");
@@ -1646,6 +1692,7 @@ mod tests {
     fn equippable_and_consumable() {
         raw_round_trip(component::EQUIPPABLE, |w| {
             w.varint(5);
+            w.bool(true);
             sound_id(w, 120);
             w.bool(true);
             w.string("minecraft:diamond");
@@ -1656,11 +1703,13 @@ mod tests {
             for b in [true, true, true, false, false] {
                 w.bool(b);
             }
+            w.bool(true);
             sound_inline(w, "minecraft:item.shears.snip");
         });
         raw_round_trip(component::CONSUMABLE, |w| {
             w.f32(1.6);
             w.varint(1);
+            w.bool(true);
             sound_id(w, 300);
             w.bool(true);
             w.varint(5);
@@ -1977,12 +2026,22 @@ mod tests {
         // direct variant (0, width, height, asset id, no title, no author)
         // is read past. Both encode back to the same bytes.
         let asset = b"minecraft:x";
-        let mut direct = vec![1u8, 7, 1, 0, 109, 0, 2, 1, asset.len() as u8];
+        let mut direct = vec![
+            1u8,
+            7,
+            1,
+            0,
+            component::PAINTING_VARIANT as u8,
+            0,
+            2,
+            1,
+            asset.len() as u8,
+        ];
         direct.extend_from_slice(asset);
         direct.extend_from_slice(&[0, 0]);
         for (bytes, expected) in [
             (
-                vec![1u8, 7, 1, 0, 109, 5],
+                vec![1u8, 7, 1, 0, component::PAINTING_VARIANT as u8, 5],
                 Some(Component::PaintingVariant(4)),
             ),
             (direct, None),

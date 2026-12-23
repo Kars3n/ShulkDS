@@ -99,7 +99,7 @@ impl FluidFlowWorld for FlowScene<'_, '_> {
         Ok(self.0.fluid_tables.sturdy(s, d))
     }
 }
-/// The mob's velocity, for `CurrentAccumulator::apply_to`.
+/// The mob's velocity, for `CurrentTarget::add_delta_movement`.
 struct Pushed<'a>(&'a mut Vec3);
 impl CurrentTarget for Pushed<'_> {
     type Error = std::convert::Infallible;
@@ -565,16 +565,21 @@ impl Mob {
     fn affected_by_fluids(&self) -> bool {
         true
     }
-    /// Entity.moveRelative: input rotated by yaw and scaled to `speed`.
+    /// Entity.moveRelative: input rotated by yaw and scaled to `speed`,
+    /// added through `addDeltaMovement`: a nonfinite input vector, or a
+    /// nonfinite sum, leaves the motion standing.
     pub fn move_relative(&mut self, speed: f32, input: Vec3) {
         let len_sq = input.x * input.x + input.y * input.y + input.z * input.z;
         if len_sq < 1.0e-7 {
             // `getInputVector` is `Vec3.ZERO`, still added to the motion: a -0.0 becomes 0.0.
-            self.velocity = Vec3::new(
+            let sum = Vec3::new(
                 self.velocity.x + 0.0,
                 self.velocity.y + 0.0,
                 self.velocity.z + 0.0,
             );
+            if sum.is_finite() {
+                self.velocity = sum;
+            }
             return;
         }
         let v = if len_sq > 1.0 {
@@ -595,11 +600,15 @@ impl Mob {
         );
         let angle = f64::from(self.yaw * trig::DEG_TO_RAD);
         let (s, c) = (f64::from(trig::sin(angle)), f64::from(trig::cos(angle)));
-        self.velocity = Vec3::new(
-            self.velocity.x + (v.x * c - v.z * s),
-            self.velocity.y + v.y,
-            self.velocity.z + (v.z * c + v.x * s),
-        );
+        // 26.4 `Entity.addDeltaMovement` drops a non-finite delta entirely.
+        let rotated = Vec3::new(v.x * c - v.z * s, v.y, v.z * c + v.x * s);
+        if rotated.is_finite() {
+            self.velocity = Vec3::new(
+                self.velocity.x + rotated.x,
+                self.velocity.y + rotated.y,
+                self.velocity.z + rotated.z,
+            );
+        }
     }
     /// Entity.move with block collisions and step-up; updates collision flags
     /// and fall distance (Entity.checkFallDamage).
@@ -634,6 +643,7 @@ impl Mob {
         });
         let length = moved.x * moved.x + moved.y * moved.y + moved.z * moved.z;
         let wanted_length = wanted.x * wanted.x + wanted.y * wanted.y + wanted.z * wanted.z;
+        let previous_y = self.position.y;
         if length > 1.0e-7 || wanted_length - length < 1.0e-7 {
             self.position = Vec3::new(
                 self.position.x + moved.x,
@@ -652,13 +662,8 @@ impl Mob {
         let vertical = wanted.y != moved.y;
         self.vertical_collision_below = vertical && wanted.y < 0.0;
         self.on_ground = self.vertical_collision_below;
-        // Strider.checkFallDamage: lava breaks any fall, and the fluid state
-        // waits for the next baseTick; Bat and Bee.checkFallDamage do nothing.
-        if self.kind.flags.lava_walker && self.fluids.in_lava {
-            self.fall_distance = 0.0;
-        } else if !matches!(self.kind.species, super::Species::Bat | super::Species::Bee) {
-            parts::time(7, || self.check_fall_damage(w, moved, events));
-        }
+        let dy = self.position.y - previous_y;
+        parts::time(7, || self.check_fall_damage(w, dy, events));
         // Entity.restituteMovementAfterCollisions: the colliding components
         // bounce back by the entity's bounciness or the block's (a slime
         // block, a bed), whichever is larger. A mob never sneaks, so nothing
@@ -713,14 +718,19 @@ impl Mob {
             });
         }
     }
-    /// LivingEntity.checkFallDamage: the fluid state refreshed out of water
-    /// (touching water resets the fall), then Entity.checkFallDamage.
-    fn check_fall_damage(&mut self, w: &MobWorld, moved: Vec3, events: &mut Vec<MobEvent>) {
-        if !self.fluids.in_water {
-            self.update_fluids(w, events);
+    /// 26.4 accumulates the recorded position difference in double precision.
+    /// The tick-start fluid interaction sets the fall multiplier.
+    fn check_fall_damage(&mut self, w: &MobWorld, dy: f64, events: &mut Vec<MobEvent>) {
+        if dy < 0.0 {
+            self.fall_distance -= dy;
         }
-        if !self.fluids.in_water && moved.y < 0.0 {
-            self.fall_distance -= f64::from(moved.y as f32);
+        if self.fluids.in_water || (self.kind.flags.lava_walker && self.fluids.in_lava) {
+            self.fall_distance = 0.0;
+        } else if self.fluids.in_lava {
+            self.fall_distance *= 0.5;
+        }
+        if matches!(self.kind.species, super::Species::Bat | super::Species::Bee) {
+            return;
         }
         if self.on_ground {
             if self.fall_distance > 0.0 {
@@ -763,12 +773,10 @@ impl Mob {
                 0.0023333333333333335
             };
             let mut pushed = Pushed(&mut self.velocity);
-            if water.height > 0.0 {
-                let _ = water.apply_to(&mut pushed, 0.014);
-            }
-            if lava.height > 0.0 {
-                let _ = lava.apply_to(&mut pushed, lava_scale);
-            }
+            let total = water
+                .impulse(false, 0.014)
+                .add_vector(lava.impulse(false, lava_scale));
+            let _ = horizon_world::entity_fluid::apply_impulse(&mut pushed, total);
         }
         if self.fluids.in_water {
             self.fall_distance = 0.0;
@@ -778,6 +786,7 @@ impl Mob {
                 let _ = horizon_world::water_splash::water_splash(
                     &mut Splash { mob: self, events },
                     1_000_000,
+                    None,
                 );
             }
         }
@@ -1374,7 +1383,11 @@ impl Mob {
         } else {
             self.move_relative(0.02, input);
             self.do_move(w, events);
-            if self.fluids.lava <= self.fluid_jump_threshold() {
+            // `isFluidDeepEnoughToSwim`: shallow unless lava exceeds the threshold.
+            // NaN lava height counts as shallow, so this is not `<=`.
+            #[allow(clippy::neg_cmp_op_on_partial_ord)]
+            let shallow = !(self.fluids.lava > self.fluid_jump_threshold());
+            if shallow {
                 self.velocity = Vec3::new(
                     self.velocity.x * 0.5,
                     self.velocity.y * f64::from(0.8_f32),
@@ -1389,11 +1402,13 @@ impl Mob {
                     self.velocity.z * 0.5,
                 );
             }
-            if gravity != 0.0 {
+            // `addDeltaMovement(0, -gravity / 4, 0)`: dropped when non-finite (26.4).
+            if gravity != 0.0 && (gravity / 4.0).is_finite() {
                 self.velocity.y -= gravity / 4.0;
             }
         }
-        // jumpOutOfFluid: Entity.isFree wants the box dry and clear of the
+        // jumpOutOfFluid (26.4 gates it on jumping, swimming or a controlling
+        // passenger): Entity.isFree wants the box dry and clear of the
         // entities a mob collides with (canBeCollidedWith: living shulkers).
         let m = self.velocity;
         let ahead = self.bounds().move_by(Vec3::new(
@@ -1402,7 +1417,11 @@ impl Mob {
             m.z,
         ));
         let wide = ahead.inflate(Vec3::new(1.0e-7, 1.0e-7, 1.0e-7));
-        if self.horizontal_collision
+        if (self.ai.jumping
+            || self.fluids_swimming()
+            || self.rider.is_some()
+            || self.extra.rider.is_some())
+            && self.horizontal_collision
             && w.no_collision(ahead)
             && !w.contains_any_liquid(ahead)
             && !w.others_near(wide).any(|s| {

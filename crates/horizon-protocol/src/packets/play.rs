@@ -29,14 +29,13 @@ packet!(
     GlobalPos { dimension: String => Ident, pos: [i32; 3] => Pos }
 );
 packet!(
-    /// CommonPlayerSpawnInfo.
+    /// CommonPlayerSpawnInfo. 26.4 dropped the hashed biome seed (biomes come zoomed in the chunks) and
+    /// `isDebug`; the adapters keep both for older servers and clients.
     SpawnInfo {
         dimension_type: i32 => VarInt,
         dimension: String => Ident,
-        seed: i64 => Long,
         game_type: i32 => VarInt,
         previous_game_type: Option<i32> => OptVarInt,
-        debug: bool => Bool,
         flat: bool => Bool,
         last_death: Option<GlobalPos> => Opt<GlobalPos>,
         portal_cooldown: i32 => VarInt,
@@ -70,6 +69,7 @@ packet!(AddEntity {
     head_yaw: i8 => Byte,
     data: i32 => VarInt,
 });
+packet!(AddEntityMotion { id: i32 => VarInt, impulse: [f64; 3] => LpVec3 });
 packet!(Animate { id: i32 => VarInt, action: u8 => UByte });
 packet!(BlockChangedAck { sequence: i32 => VarInt });
 packet!(BlockDestruction { id: i32 => VarInt, pos: [i32; 3] => Pos, progress: u8 => UByte });
@@ -279,13 +279,13 @@ packet!(EntityEvent { id: i32 => Int, event: i8 => Byte });
 #[derive(Clone, Debug, PartialEq)]
 pub enum PositionPath {
     Linear([f64; 3]),
-    Stepped(Vec<([f64; 3], i32)>),
+    Stepped(Vec<([f64; 3], i32)>, bool),
 }
 impl PositionPath {
     pub fn end(&self) -> [f64; 3] {
         match self {
             Self::Linear(p) => *p,
-            Self::Stepped(steps) => steps.last().map_or([0.0; 3], |s| s.0),
+            Self::Stepped(steps, _) => steps.last().map_or([0.0; 3], |s| s.0),
         }
     }
 }
@@ -298,6 +298,7 @@ impl Codec<PositionPath> for PositionPath {
                     (0..n)
                         .map(|_| Ok((Vec3d::read(r)?, r.varint()?)))
                         .collect::<Result<_>>()?,
+                    r.bool()?,
                 )
             }
             _ => Self::Linear(Vec3d::read(r)?),
@@ -309,18 +310,19 @@ impl Codec<PositionPath> for PositionPath {
                 w.varint(0);
                 Vec3d::write(p, w);
             }
-            Self::Stepped(steps) => {
+            Self::Stepped(steps, start_immediately) => {
                 w.varint(1);
                 w.varint(steps.len() as i32);
                 for (p, t) in steps {
                     Vec3d::write(p, w);
                     w.varint(*t);
                 }
+                w.bool(*start_immediately);
             }
         }
     }
 }
-packet!(EntityPositionSync { id: i32 => VarInt, path: PositionPath => PositionPath, yaw: f32 => Float, pitch: f32 => Float, on_ground: bool => Bool });
+packet!(EntityPositionSync { id: i32 => VarInt, path: PositionPath => PositionPath, yaw: f32 => Float, pitch: f32 => Float, head_yaw: f32 => Float, on_ground: bool => Bool });
 packet!(ForgetLevelChunk { pos: [i32; 2] => ChunkPos });
 packet!(
     /// ClientboundChunksBiomesPacket.ChunkBiomeData: a column and its
@@ -452,7 +454,7 @@ packet!(MapItemData {
 #[derive(Clone, Debug, PartialEq)]
 pub enum VecDelta {
     Linear([i16; 3]),
-    Stepped(Vec<([i16; 3], i32)>),
+    Stepped(Vec<([i16; 3], i32)>, bool),
 }
 impl VecDelta {
     /// VecDeltaCodec.decode against a base position: zero deltas keep the
@@ -470,13 +472,14 @@ impl VecDelta {
     pub fn end(&self, base: [f64; 3]) -> [f64; 3] {
         match self {
             Self::Linear(d) => Self::apply(base, *d),
-            Self::Stepped(steps) => steps.iter().fold(base, |p, (d, _)| Self::apply(p, *d)),
+            Self::Stepped(steps, _) => steps.iter().fold(base, |p, (d, _)| Self::apply(p, *d)),
         }
     }
     fn read(r: &mut Reader, steps: usize) -> Result<Self> {
         if steps == 0 {
             return Ok(Self::Linear([r.i16()?, r.i16()?, r.i16()?]));
         }
+        let start_immediately = r.bool()?;
         if steps > r.remaining() / 7 {
             return Err(Error::new("VecDelta with too many steps"));
         }
@@ -487,18 +490,20 @@ impl VecDelta {
                     Ok(([r.i16()?, r.i16()?, r.i16()?], ticks))
                 })
                 .collect::<Result<_>>()?,
+            start_immediately,
         ))
     }
     fn steps(&self) -> usize {
         match self {
             Self::Linear(_) => 0,
-            Self::Stepped(s) => s.len(),
+            Self::Stepped(s, _) => s.len(),
         }
     }
     fn write(&self, w: &mut Writer) {
         match self {
             Self::Linear(d) => d.iter().for_each(|v| w.i16(*v)),
-            Self::Stepped(steps) => {
+            Self::Stepped(steps, start_immediately) => {
+                w.bool(*start_immediately);
                 for (d, ticks) in steps {
                     w.varint(*ticks);
                     d.iter().for_each(|v| w.i16(*v));
@@ -899,7 +904,14 @@ impl Codec<(i32, Option<(String, Option<f32>)>)> for SoundHolder {
     }
     fn write(v: &(i32, Option<(String, Option<f32>)>), w: &mut Writer) {
         match &v.1 {
-            None => w.varint(v.0 + 1),
+            None if v.0 >= 0 => w.varint(v.0 + 1),
+            // A sound the other side's registry lacks (26.4 dropped `intentionally_empty`): the
+            // silent location inline, not a bare 0 with no location after it.
+            None => {
+                w.varint(0);
+                w.string("minecraft:intentionally_empty");
+                w.bool(false);
+            }
             Some((location, range)) => {
                 w.varint(0);
                 w.string(location);
@@ -1108,28 +1120,31 @@ pub struct ExplosionParticle {
     pub speed: f32,
     pub weight: i32,
 }
-/// ClientboundExplodePacket: the centre, radius and blocks destroyed, the
-/// push the receiving player takes, the particle at the centre, the sound,
-/// the particles the blast scatters, and whether the sound plays.
+/// ClientboundExplodePacket (26.4): the centre, radius and blocks destroyed,
+/// the particle at the centre and the sound (each absent when the blast has
+/// none: a silent source's sound is empty), and the particles the blast
+/// scatters. The push a player takes is no longer carried here: 26.4 sends
+/// it as a ClientboundAddEntityMotionPacket (`ServerExplosion.hurtEntities`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Explode {
     pub center: [f64; 3],
     pub radius: f32,
     pub block_count: i32,
-    pub knockback: Option<[f64; 3]>,
-    pub particle: Particle,
-    pub sound: (i32, Option<(String, Option<f32>)>),
+    pub particle: Option<Particle>,
+    pub sound: Option<(i32, Option<(String, Option<f32>)>)>,
     pub block_particles: Vec<ExplosionParticle>,
-    pub play_sound: bool,
 }
 impl Codec<Explode> for Explode {
     fn read(r: &mut Reader) -> Result<Self> {
         let center = Vec3d::read(r)?;
         let radius = r.f32()?;
         let block_count = r.i32()?;
-        let knockback = <Opt<Vec3d>>::read(r)?;
-        let particle = Particle::read(r)?;
-        let sound = SoundHolder::read(r)?;
+        let particle = if r.bool()? {
+            Some(Particle::read(r)?)
+        } else {
+            None
+        };
+        let sound = <Opt<SoundHolder>>::read(r)?;
         let n = r.varint()?;
         let mut block_particles = Vec::new();
         for _ in 0..n {
@@ -1144,20 +1159,20 @@ impl Codec<Explode> for Explode {
             center,
             radius,
             block_count,
-            knockback,
             particle,
             sound,
             block_particles,
-            play_sound: r.bool()?,
         })
     }
     fn write(v: &Self, w: &mut Writer) {
         Vec3d::write(&v.center, w);
         w.f32(v.radius);
         w.i32(v.block_count);
-        <Opt<Vec3d>>::write(&v.knockback, w);
-        v.particle.write(w);
-        SoundHolder::write(&v.sound, w);
+        w.bool(v.particle.is_some());
+        if let Some(particle) = &v.particle {
+            particle.write(w);
+        }
+        <Opt<SoundHolder>>::write(&v.sound, w);
         w.varint(v.block_particles.len() as i32);
         for b in &v.block_particles {
             b.particle.write(w);
@@ -1165,7 +1180,6 @@ impl Codec<Explode> for Explode {
             w.f32(b.speed);
             w.varint(b.weight);
         }
-        w.bool(v.play_sound);
     }
 }
 /// `ClientboundSetPlayerTeamPacket.Parameters`.
@@ -1320,278 +1334,11 @@ impl Codec<StopSound> for StopSound {
         }
     }
 }
-/// One entry of ClientboundCommandsPacket: a literal or an argument node.
-#[derive(Clone, Debug, PartialEq)]
-pub struct CommandNode {
-    /// 0 root, 1 literal, 2 argument.
-    pub kind: u8,
-    pub executable: bool,
-    pub restricted: bool,
-    pub children: Vec<i32>,
-    pub redirect: Option<i32>,
-    pub name: String,
-    /// Argument parser registry id and its raw property bytes.
-    pub parser: Option<(i32, Vec<u8>)>,
-    /// Custom suggestion provider (`minecraft:ask_server`).
-    pub suggestions: Option<String>,
-}
-/// The `minecraft:command_argument_type` registry of 26.3 in id order
-/// (ArgumentTypeInfos.bootstrap).
-pub const ARGUMENT_TYPES: &[&str] = &[
-    "brigadier:bool",
-    "brigadier:float",
-    "brigadier:double",
-    "brigadier:integer",
-    "brigadier:long",
-    "brigadier:string",
-    "minecraft:entity",
-    "minecraft:game_profile",
-    "minecraft:block_pos",
-    "minecraft:column_pos",
-    "minecraft:vec3",
-    "minecraft:vec2",
-    "minecraft:block_state",
-    "minecraft:block_predicate",
-    "minecraft:item_stack",
-    "minecraft:item_predicate",
-    "minecraft:team_color",
-    "minecraft:hex_color",
-    "minecraft:component",
-    "minecraft:style",
-    "minecraft:message",
-    "minecraft:nbt_compound_tag",
-    "minecraft:nbt_tag",
-    "minecraft:nbt_path",
-    "minecraft:objective",
-    "minecraft:objective_criteria",
-    "minecraft:operation",
-    "minecraft:particle",
-    "minecraft:angle",
-    "minecraft:rotation",
-    "minecraft:scoreboard_slot",
-    "minecraft:score_holder",
-    "minecraft:swizzle",
-    "minecraft:team",
-    "minecraft:item_slot",
-    "minecraft:item_slots",
-    "minecraft:resource_location",
-    "minecraft:function",
-    "minecraft:entity_anchor",
-    "minecraft:int_range",
-    "minecraft:float_range",
-    "minecraft:dimension",
-    "minecraft:gamemode",
-    "minecraft:time",
-    "minecraft:resource_or_tag",
-    "minecraft:resource_or_tag_key",
-    "minecraft:resource",
-    "minecraft:resource_key",
-    "minecraft:resource_selector",
-    "minecraft:template_mirror",
-    "minecraft:template_rotation",
-    "minecraft:heightmap",
-    "minecraft:loot_table",
-    "minecraft:loot_predicate",
-    "minecraft:loot_modifier",
-    "minecraft:context_float_provider",
-    "minecraft:context_int_provider",
-    "minecraft:slot_source",
-    "minecraft:dialog",
-    "minecraft:feature",
-    "minecraft:swing_animation",
-    "minecraft:uuid",
-];
-
-/// The properties of an argument parser (`ArgumentTypeInfo.Template`) as
-/// one of the 26.3 parsers decoded from the network.
-#[derive(Clone, Debug, PartialEq)]
-pub enum ArgumentProperties {
-    None,
-    Integer {
-        min: Option<i32>,
-        max: Option<i32>,
-    },
-    Long {
-        min: Option<i64>,
-        max: Option<i64>,
-    },
-    Float {
-        min: Option<f32>,
-        max: Option<f32>,
-    },
-    Double {
-        min: Option<f64>,
-        max: Option<f64>,
-    },
-    /// StringArgumentType.StringType: 0 word, 1 phrase, 2 greedy.
-    String(i32),
-    Entity {
-        single: bool,
-        players_only: bool,
-    },
-    ScoreHolder {
-        multiple: bool,
-    },
-    Time {
-        min: i32,
-    },
-    /// The resource arguments' registry.
-    Registry(String),
-}
-
-impl ArgumentProperties {
-    /// ArgumentTypeInfo.deserializeFromNetwork for parser `id`.
-    pub fn read(r: &mut Reader, id: i32) -> Result<Self> {
-        let name = usize::try_from(id)
-            .ok()
-            .and_then(|i| ARGUMENT_TYPES.get(i))
-            .ok_or_else(|| crate::Error::new(format!("unknown argument type {id}")))?;
-        let flagged = |r: &mut Reader| -> Result<(bool, bool)> {
-            let f = r.u8()?;
-            Ok((f & 1 != 0, f & 2 != 0))
-        };
-        Ok(match *name {
-            "brigadier:integer" => {
-                let (min, max) = flagged(r)?;
-                let min = if min { Some(r.i32()?) } else { None };
-                let max = if max { Some(r.i32()?) } else { None };
-                Self::Integer { min, max }
-            }
-            "brigadier:long" => {
-                let (min, max) = flagged(r)?;
-                let min = if min { Some(r.i64()?) } else { None };
-                let max = if max { Some(r.i64()?) } else { None };
-                Self::Long { min, max }
-            }
-            "brigadier:float" => {
-                let (min, max) = flagged(r)?;
-                let min = if min { Some(r.f32()?) } else { None };
-                let max = if max { Some(r.f32()?) } else { None };
-                Self::Float { min, max }
-            }
-            "brigadier:double" => {
-                let (min, max) = flagged(r)?;
-                let min = if min { Some(r.f64()?) } else { None };
-                let max = if max { Some(r.f64()?) } else { None };
-                Self::Double { min, max }
-            }
-            "brigadier:string" => Self::String(r.varint()?),
-            "minecraft:entity" => {
-                let f = r.u8()?;
-                Self::Entity {
-                    single: f & 1 != 0,
-                    players_only: f & 2 != 0,
-                }
-            }
-            "minecraft:score_holder" => Self::ScoreHolder {
-                multiple: r.u8()? & 1 != 0,
-            },
-            "minecraft:time" => Self::Time { min: r.i32()? },
-            "minecraft:resource"
-            | "minecraft:resource_key"
-            | "minecraft:resource_or_tag"
-            | "minecraft:resource_or_tag_key"
-            | "minecraft:resource_selector" => Self::Registry(r.string(32767)?),
-            _ => Self::None,
-        })
-    }
-    /// Decodes a node's raw `parser` bytes.
-    pub fn decode(id: i32, bytes: &[u8]) -> Result<Self> {
-        Self::read(&mut Reader::new(bytes), id)
-    }
-}
-
-/// Reads past an argument node's parser properties.
-fn read_argument_properties(r: &mut Reader, id: i32) -> Result<()> {
-    ArgumentProperties::read(r, id).map(|_| ())
-}
-
-/// The command tree: nodes and the index of the root.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Commands {
-    pub nodes: Vec<CommandNode>,
-    pub root: i32,
-}
-impl Codec<Commands> for Commands {
-    fn read(r: &mut Reader) -> Result<Self> {
-        let n = r.count(r.remaining())?;
-        let mut nodes = Vec::with_capacity(n.min(4096));
-        for _ in 0..n {
-            let flags = r.u8()?;
-            let count = r.count(r.remaining())?;
-            let children = (0..count).map(|_| r.varint()).collect::<Result<_>>()?;
-            let redirect = if flags & 8 != 0 {
-                Some(r.varint()?)
-            } else {
-                None
-            };
-            let kind = flags & 3;
-            let (mut name, mut parser, mut suggestions) = (String::new(), None, None);
-            if kind >= 1 {
-                name = r.string(32767)?;
-            }
-            if kind == 2 {
-                let id = r.varint()?;
-                let start = r.position();
-                read_argument_properties(r, id)?;
-                parser = Some((id, r.since(start).to_vec()));
-                if flags & 16 != 0 {
-                    suggestions = Some(r.string(32767)?);
-                }
-            }
-            nodes.push(CommandNode {
-                kind,
-                executable: flags & 4 != 0,
-                restricted: flags & 32 != 0,
-                children,
-                redirect,
-                name,
-                parser,
-                suggestions,
-            });
-        }
-        Ok(Self {
-            nodes,
-            root: r.varint()?,
-        })
-    }
-    fn write(v: &Self, w: &mut Writer) {
-        w.varint(v.nodes.len() as i32);
-        for n in &v.nodes {
-            let mut flags = n.kind & 3;
-            if n.executable {
-                flags |= 4;
-            }
-            if n.redirect.is_some() {
-                flags |= 8;
-            }
-            if n.suggestions.is_some() {
-                flags |= 16;
-            }
-            if n.restricted {
-                flags |= 32;
-            }
-            w.u8(flags);
-            w.varint(n.children.len() as i32);
-            n.children.iter().for_each(|c| w.varint(*c));
-            if let Some(r) = n.redirect {
-                w.varint(r);
-            }
-            if n.kind >= 1 {
-                w.string(&n.name);
-            }
-            if n.kind == 2 {
-                let (id, props) = n.parser.clone().unwrap_or((5, Vec::new()));
-                w.varint(id);
-                w.bytes(&props);
-                if let Some(s) = &n.suggestions {
-                    w.string(s);
-                }
-            }
-        }
-        w.varint(v.root);
-    }
-}
+mod commands;
+pub use commands::{
+    ARGUMENT_TYPES, ArgumentProperties, CommandNode, Commands, MAX_COMMAND_NODES, NodeSuggestions,
+    SUGGESTION_TYPES,
+};
 
 /// `DisplayInfo` of an advancement as sent.
 #[derive(Clone, Debug, PartialEq)]
@@ -1904,6 +1651,7 @@ impl Codec<BossEvent> for BossEvent {
 packet_enum!(Clientbound, crate::ids::play::clientbound {
     BundleDelimiter(Empty) = BUNDLE_DELIMITER,
     AddEntity(AddEntity) = ADD_ENTITY,
+    AddEntityMotion(AddEntityMotion) = ADD_ENTITY_MOTION,
     Animate(Animate) = ANIMATE,
     AwardStats(AwardStats) = AWARD_STATS,
     BlockChangedAck(BlockChangedAck) = BLOCK_CHANGED_ACK,
@@ -2647,10 +2395,10 @@ mod tests {
     #[test]
     fn merchant_cost_predicate_is_a_typed_list_without_patch_counts() {
         // ItemCost.STREAM_CODEC: item=7, count=1, one typed component,
-        // potion_contents=53, potion present (water=0), no color/effects/name.
+        // potion_contents=54, potion present (water=0), no color/effects/name.
         // Result: count=1, item=8, empty component patch. Secondary cost:
         // item=9, count=2, empty predicate, followed by the offer fields.
-        let mut bytes = vec![1, 7, 1, 1, 53, 1, 0, 0, 0, 0, 1, 8, 0, 0, 1, 9, 2, 0, 0];
+        let mut bytes = vec![1, 7, 1, 1, 54, 1, 0, 0, 0, 0, 1, 8, 0, 0, 1, 9, 2, 0, 0];
         bytes.extend_from_slice(&[0; 4]); // uses
         bytes.extend_from_slice(&2i32.to_be_bytes()); // max uses
         bytes.extend_from_slice(&[0; 16]); // xp, special price, multiplier, demand
@@ -2660,7 +2408,7 @@ mod tests {
         assert_eq!(
             offers[0].cost_a.components,
             vec![(
-                53,
+                54,
                 Component::Potion {
                     potion: Some(0),
                     color: None,
@@ -2760,10 +2508,8 @@ mod tests {
         SpawnInfo {
             dimension_type: 0,
             dimension: "minecraft:overworld".into(),
-            seed: -123,
             game_type: 0,
             previous_game_type: None,
-            debug: false,
             flat: false,
             last_death: Some(GlobalPos {
                 dimension: "minecraft:the_nether".into(),
@@ -2784,7 +2530,7 @@ mod tests {
             color: Some(0xFFFF_5555_u32 as i32),
             target: WaypointTarget::Block([1, -2, 300]),
         });
-        let mut expected = vec![141, 1, 0, 1];
+        let mut expected = vec![142, 1, 0, 1];
         expected.extend(1..=16u8);
         expected.push(17);
         expected.extend(b"minecraft:default");
@@ -2792,7 +2538,7 @@ mod tests {
             1, 0xFF, 0x55, 0x55, 1, 1, 0xFE, 0xFF, 0xFF, 0xFF, 0x0F, 0xAC, 0x02,
         ]);
         assert_eq!(track.encode(), expected);
-        assert_eq!(Clientbound::decode(141, &expected[2..]).unwrap(), track);
+        assert_eq!(Clientbound::decode(142, &expected[2..]).unwrap(), track);
         for target in [
             WaypointTarget::Empty,
             WaypointTarget::Chunk([-3, 4]),
@@ -2806,7 +2552,7 @@ mod tests {
                 target,
             });
             let bytes = packet.encode();
-            assert_eq!(Clientbound::decode(141, &bytes[2..]).unwrap(), packet);
+            assert_eq!(Clientbound::decode(142, &bytes[2..]).unwrap(), packet);
         }
     }
 
@@ -2909,9 +2655,10 @@ mod tests {
             }),
             Clientbound::EntityPositionSync(EntityPositionSync {
                 id: 1,
-                path: PositionPath::Stepped(vec![([1.0, 2.0, 3.0], 0), ([1.5, 2.0, 3.0], 2)]),
+                path: PositionPath::Stepped(vec![([1.0, 2.0, 3.0], 0), ([1.5, 2.0, 3.0], 2)], true),
                 yaw: 1.0,
                 pitch: 2.0,
+                head_yaw: 3.0,
                 on_ground: true,
             }),
             Clientbound::ChunksBiomes(ChunksBiomes {
@@ -2975,7 +2722,10 @@ mod tests {
             })),
             Clientbound::MoveEntityPosRot(MoveEntityPosRot(MoveEntity {
                 id: 3,
-                delta: Some(VecDelta::Stepped(vec![([1, 2, 3], 1), ([0, 0, 1], 2)])),
+                delta: Some(VecDelta::Stepped(
+                    vec![([1, 2, 3], 1), ([0, 0, 1], 2)],
+                    true,
+                )),
                 rotation: Some((10, -10)),
                 on_ground: false,
             })),
@@ -3090,20 +2840,22 @@ mod tests {
                 count: 60,
                 randomization: 0,
             }),
+            Clientbound::AddEntityMotion(AddEntityMotion {
+                id: 1,
+                impulse: [1.0, -1.0, 0.0],
+            }),
             Clientbound::Explode(Explode {
                 center: [1.0, 2.0, 3.0],
                 radius: 4.0,
                 block_count: 12,
-                knockback: Some([0.5, 0.1, 0.0]),
-                particle: Particle { id: 29, data: None },
-                sound: (-1, Some(("minecraft:entity.generic.explode".into(), None))),
+                particle: Some(Particle { id: 29, data: None }),
+                sound: Some((-1, Some(("minecraft:entity.generic.explode".into(), None)))),
                 block_particles: vec![ExplosionParticle {
                     particle: Particle { id: 69, data: None },
                     scaling: 0.5,
                     speed: 1.0,
                     weight: 1,
                 }],
-                play_sound: true,
             }),
             Clientbound::ProjectilePower(ProjectilePower { id: 4, power: 0.1 }),
             Clientbound::SetEquipment(SetEquipment {
@@ -3467,7 +3219,7 @@ mod tests {
             [0.123_456_789, 1.0, 2.0]
         );
         assert_eq!(
-            VecDelta::Stepped(vec![([4096, 0, 0], 1), ([4096, 0, 0], 2)]).end(base),
+            VecDelta::Stepped(vec![([4096, 0, 0], 1), ([4096, 0, 0], 2)], true).end(base),
             [12.0, 64.0, -3.5]
         );
     }
@@ -3565,9 +3317,9 @@ mod tests {
         );
         use crate::chunk::{Paletted, Strategy};
         let sections = [
-            Paletted::from_values(&[3; 64], Strategy::Biomes, 6),
+            Paletted::from_values(&[3; 4096], Strategy::Biomes, 6),
             Paletted::from_values(
-                &(0..64).map(|i| i % 5).collect::<Vec<_>>(),
+                &(0..4096).map(|i| i % 5).collect::<Vec<_>>(),
                 Strategy::Biomes,
                 6,
             ),
@@ -3626,16 +3378,16 @@ mod tests {
             }],
         });
         let body = p.encode();
-        // The packet id (134) is a two-byte VarInt.
-        let mut expected = vec![134, 1, 5, 1, 1];
+        // The packet id (135) is a two-byte VarInt.
+        let mut expected = vec![135, 1, 5, 1, 1];
         expected.extend(0.0f64.to_be_bytes());
         expected.extend([1, 22]);
         expected.extend(b"minecraft:armor.helmet");
         expected.extend(3.0f64.to_be_bytes());
         expected.push(0);
         assert_eq!(body, expected);
-        assert_eq!(crate::ids::play::clientbound::UPDATE_ATTRIBUTES, 134);
-        assert_eq!(Clientbound::decode(134, &body[2..]).unwrap(), p);
+        assert_eq!(crate::ids::play::clientbound::UPDATE_ATTRIBUTES, 135);
+        assert_eq!(Clientbound::decode(135, &body[2..]).unwrap(), p);
     }
 
     #[test]
@@ -3719,9 +3471,9 @@ mod tests {
             },
         });
         let body = add.encode();
-        // Packet id 9, then the uuid, operation 0, and the property byte
+        // Packet id 10, then the uuid, operation 0, and the property byte
         // (darken 1, fog 4).
-        assert_eq!(body[0], 9);
+        assert_eq!(body[0], 10);
         assert_eq!(*body.last().unwrap(), 5);
         round_trip(add, Clientbound::encode, Clientbound::decode);
         round_trip(

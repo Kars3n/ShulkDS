@@ -39,7 +39,7 @@ pub fn update_entity_fluids(
     world: &World,
     fluids: &FluidResources,
 ) -> (f64, f64) {
-    let mut interaction = EntityFluidInteraction::new([WATER, LAVA]);
+    let mut interaction = EntityFluidInteraction::default();
     let mut scene = EntityFluidWorld {
         bounds,
         position,
@@ -53,16 +53,7 @@ pub fn update_entity_fluids(
     }
     let water_height = interaction.fluid_height(&scene, WATER);
     let lava_height = interaction.fluid_height(&scene, LAVA);
-    let _ = interaction.apply_current(&mut scene, WATER, 0.014);
-    let _ = interaction.apply_current(
-        &mut scene,
-        LAVA,
-        if world.fast_lava {
-            0.007
-        } else {
-            0.0023333333333333335
-        },
-    );
+    let _ = interaction.apply_currents_to(&mut scene);
     (water_height, lava_height)
 }
 impl ItemEntity {
@@ -176,6 +167,19 @@ impl FluidInteractionWorld for EntityFluidWorld<'_> {
     }
     fn flow(&mut self, f: FluidState, p: BlockPos) -> Result<Vec3, Error> {
         flow_at(self, f, p)
+    }
+    fn flow_scale(&mut self, fluid: FluidKind) -> Result<f64, Error> {
+        Ok(match fluid {
+            FluidKind::Water | FluidKind::FlowingWater => 0.014,
+            FluidKind::Lava | FluidKind::FlowingLava => {
+                if self.world.fast_lava {
+                    0.007
+                } else {
+                    0.0023333333333333335
+                }
+            }
+            _ => 0.0,
+        })
     }
 }
 impl FluidHeightWorld for EntityFluidWorld<'_> {

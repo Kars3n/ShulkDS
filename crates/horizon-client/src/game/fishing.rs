@@ -1284,14 +1284,14 @@ impl Game<'_> {
 
     /// `Entity.lerpMotion` for a hook a server tracks: the motion its own tick
     /// moves it on with between the tracker's updates.
-    pub(super) fn remote_hook_motion(&mut self, id: u32, v: Vec3) -> bool {
+    pub(super) fn remote_hook_motion(&mut self, id: u32, motion: super::remote::Motion) -> bool {
         if self.remote.is_none() {
             return false;
         }
         if let Some(h) = self.hook.as_mut().filter(|h| h.id == id) {
-            h.velocity = v;
+            motion.apply(&mut h.velocity);
         } else if let Some(h) = self.remote_hooks.iter_mut().find(|h| h.id == id) {
-            h.velocity = v;
+            motion.apply(&mut h.velocity);
         } else {
             return false;
         }

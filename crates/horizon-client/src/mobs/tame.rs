@@ -148,7 +148,7 @@ impl Goal for LandOnOwnersShoulder {
 fn wolf_prey(s: &super::Seen) -> bool {
     matches!(s.species, Species::Sheep | Species::Rabbit | Species::Fox)
 }
-fn baby_turtle_on_land(s: &super::Seen) -> bool {
+pub(super) fn baby_turtle_on_land(s: &super::Seen) -> bool {
     s.species == Species::Turtle && s.baby
 }
 /// `NeutralMob.isAngryAt(player)`: the player the anger names, or, with the

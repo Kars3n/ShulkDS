@@ -306,7 +306,7 @@ impl SectionCoder {
     fn biomes(&self, section: &Section) -> Paletted {
         let values: Vec<i32> = (0..BIOMES)
             .map(|j| {
-                let internal = section.biomes.get(j) as u16;
+                let internal = section.biome_at_block(j) as u16;
                 self.biome_ids
                     .get(usize::from(internal))
                     .copied()
