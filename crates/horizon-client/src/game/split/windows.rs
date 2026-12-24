@@ -465,9 +465,9 @@ impl<'a> Split<'a> {
             n => format!(" - Window {n}"),
         };
         if self.players() > 1 && !who.is_empty() {
-            format!("Horizon/ShulkDS{name} · {}", who.join(", "))
+            format!("CavernDS{name} · {}", who.join(", "))
         } else {
-            format!("Horizon/ShulkDS{name}")
+            format!("CavernDS{name}")
         }
     }
 
@@ -562,7 +562,7 @@ impl<'a> Split<'a> {
                             }
                         }
                     }
-                    .with_title("Horizon/ShulkDS")
+                    .with_title("CavernDS")
                 }
             };
             let made = event_loop

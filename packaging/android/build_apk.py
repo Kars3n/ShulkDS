@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Build Starling's Android APK (Horizon on Android): horizon-android as a
-NativeActivity library.
+"""Build the CavernDS Android APK with horizon-android as a NativeActivity library.
 
 The APK holds the game library, the launcher icon, Starling Visuals and what prepares the game
 files on the phone (the Java launchers in native/ and original exporter classes/sources), nothing of
@@ -11,8 +10,8 @@ horizon-prepare makes from the player's own copy are made on the phone, or copie
     python3 packaging/android/build_apk.py --no-build      # package the library built last
     python3 packaging/android/build_apk.py --install       # and adb install it
     python3 packaging/android/build_apk.py --zip           # and a zip of it to send
-    python3 packaging/android/build_apk.py --dev           # Starling Dev, beside the release
-    python3 packaging/android/build_apk.py --preview       # Starling Preview, the organisation's CI build
+    python3 packaging/android/build_apk.py --dev           # CavernDS Dev, beside the release
+    python3 packaging/android/build_apk.py --preview       # CavernDS Preview, beside the release
 
 Needs the Android SDK (ANDROID_HOME, else the default folder) with the build-tools, platform and
 NDK pinned below, the aarch64-linux-android Rust target, cargo-ndk and a JDK (javac, keytool,
@@ -34,12 +33,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 
-APPLICATION_ID = "dev.shulkds.client"
-LABEL = "ShulkDS"
-# --dev and --preview: an app of its own, installed beside the release (which a build signed with
-# another key cannot install over), with its own folder (StarlingActivity.sharedFolder: StarlingDev,
-# StarlingPreview) and its own sign-in and game files. Preview is what starling-client/starling's
-# CI builds, signed with that repository's test key: the release key stays out of it.
+APPLICATION_ID = "dev.kars3n.cavernds"
+LABEL = "CavernDS"
+# Dev and Preview install beside the release with their own sign-in and game files.
+# StarlingActivity.sharedFolder uses CavernDSDev and CavernDSPreview respectively.
 DEV_SUFFIX = ".dev"
 VARIANTS = {"dev": (DEV_SUFFIX, " Dev"), "preview": (".preview", " Preview")}
 VERSION_NAME = "1.1.1"
@@ -64,13 +61,6 @@ PAGE_FLAGS = "-C link-arg=-Wl,-z,max-page-size=16384"
 # A BuildId in the library, so the native tombstones in diagnostic ZIPs name it and its frames can be matched to
 # the unstripped copy kept beside the APK (`lib<LIBRARY>-symbols.so`, docs/android-diagnostics.md).
 BUILD_ID_FLAGS = "-C link-arg=-Wl,--build-id=sha1"
-ICONS = {
-    "mipmap-mdpi": "48x48",
-    "mipmap-hdpi": "72x72",
-    "mipmap-xhdpi": "96x96",
-    "mipmap-xxhdpi": "144x144",
-    "mipmap-xxxhdpi": "192x192",
-}
 # What horizon-prepare reads from its version folder on the phone (assets/prepare-kit.zip):
 # the pins, original sources and verified original exporter classes. The phone
 # runs these against the player's jars; ARM32's runtime has no javac module.
@@ -187,6 +177,14 @@ def assets(out):
     folder = out / "assets"
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir()
+    # Keep the relative license paths used by the notices inside the APK.
+    for pattern in ("LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/*.txt",
+                    "crates/horizon-theme/fonts/OFL-*.txt", "crates/horizon-theme/icons/*/LICENSE*.txt",
+                    "third_party/*/LICENSE*", "third_party/libmimalloc-sys/c_src/mimalloc/v3/LICENSE"):
+        for source in ROOT.glob(pattern):
+            target = folder / source.relative_to(ROOT)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
     fonts = folder / "diagnostic-fonts"
     fonts.mkdir()
     for name in ("Geist-Regular.ttf", "Geist-SemiBold.ttf"):
@@ -242,19 +240,12 @@ def link_resources(aapt2, android_jar, out, assets, variant, abi=ABI):
     (out / "AndroidManifest.xml").write_text(manifest, encoding="utf-8")
     res = out / "res"
     shutil.rmtree(res, ignore_errors=True)
-    icon_set = "shulkds-dev" if variant == "dev" else "shulkds"
-    for folder in ICONS:
-        target = res / folder
-        target.mkdir(parents=True)
-        src_dir = ROOT / "packaging" / "icons" / icon_set / folder
-        shutil.copyfile(src_dir / "ic_launcher.png", target / "ic_launcher.png")
-        shutil.copyfile(src_dir / "ic_launcher_foreground.png", target / "ic_launcher_foreground.png")
-    # The window themes (res/: the starting window's icon and background).
-    shutil.copytree(HERE / "res", res, dirs_exist_ok=True)
-    if variant == "dev":
-        for rel in ("drawable/ic_launcher_background.xml", "values-v31/themes.xml"):
-            p = res / rel
-            p.write_text(p.read_text(encoding="utf-8").replace("#FF1B1424", "#FF101B26"), encoding="utf-8")
+    shutil.copytree(HERE / "res", res)
+    # Android scales the high-density Cavern artwork for smaller launchers.
+    icons = res / "mipmap-xxxhdpi"
+    icons.mkdir()
+    for name in ("ic_launcher.png", "ic_launcher_foreground.png"):
+        shutil.copyfile(ROOT / "packaging/icons/cavernds" / icons.name / name, icons / name)
     shortcuts = res / "xml" / "shortcuts.xml"
     shortcuts.write_text(shortcuts.read_text(encoding="utf-8").replace("@APPLICATION_ID@", application_id), encoding="utf-8")
     # Match the setup dialogs without loading Rust or the game's renderer.
@@ -339,11 +330,11 @@ def main():
     )
     parser.add_argument(
         "--dev", action="store_true",
-        help=f"Starling Dev ({APPLICATION_ID}{DEV_SUFFIX}), installed beside the release",
+        help=f"{LABEL} Dev ({APPLICATION_ID}{DEV_SUFFIX}), installed beside the release",
     )
     parser.add_argument(
         "--preview", action="store_true",
-        help=f"Starling Preview ({APPLICATION_ID}{VARIANTS['preview'][0]}), the organisation's CI build",
+        help=f"{LABEL} Preview ({APPLICATION_ID}{VARIANTS['preview'][0]}), installed beside the release",
     )
     parser.add_argument("--abi", choices=TARGETS, default=ABI, help="Android ABI (default: arm64-v8a)")
     args = parser.parse_args()
@@ -386,7 +377,7 @@ def main():
     add_code(out / "base.apk", libraries, dex, out / "unsigned.apk", args.abi)
     aligned = out / "aligned.apk"
     run(tool(build_tools, "zipalign"), "-P", "16", "-f", "4", out / "unsigned.apk", aligned)
-    apk = out / f"shulkds{'-' + variant if variant else ''}-{VERSION_NAME}-{args.abi}.apk"
+    apk = out / f"cavernds{'-' + variant if variant else ''}-{VERSION_NAME}-{args.abi}.apk"
     sign(build_tools, aligned, apk, out)
     print(apk)
     if args.zip:

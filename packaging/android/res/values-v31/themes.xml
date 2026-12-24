@@ -3,7 +3,7 @@
     <!-- Android 12 and up: the starting window, which StarlingActivity keeps until the game's
          first frame, shows the app's icon on the game's dark background. -->
     <style name="Starling.Game" parent="@android:style/Theme.Black.NoTitleBar.Fullscreen">
-        <item name="android:windowSplashScreenBackground">#FF1B1424</item>
+        <item name="android:windowSplashScreenBackground">#FF102E30</item>
         <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
     </style>
 </resources>

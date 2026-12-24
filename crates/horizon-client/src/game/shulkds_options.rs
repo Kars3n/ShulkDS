@@ -398,10 +398,10 @@ fn comparison_labels(key: &str) -> Option<(&'static str, &'static str)> {
     }
 }
 
-/// Remove vanilla's trailing `...` and shorten overly long ShulkDS prefixes so labels fit cleanly.
+/// Remove vanilla's trailing `...` and shorten the CavernDS prefix so labels fit cleanly.
 fn clean_label(label: &str) -> &str {
     let trimmed = label.trim().trim_end_matches("...").trim();
-    if let Some(rest) = trimmed.strip_prefix("Horizon/ShulkDS ") {
+    if let Some(rest) = trimmed.strip_prefix("CavernDS ") {
         return rest;
     }
     trimmed
@@ -418,8 +418,8 @@ fn root_tile_label(raw: &str) -> String {
         "Accessibility Settings" => "Access.".to_owned(),
         "Chat Settings" => "Chat".to_owned(),
         "Credits & Attribution" => "Credits".to_owned(),
-        "Horizon Settings" | "Horizon / ShulkDS" | "Settings" | "ShulkDS Settings" => {
-            "ShulkDS Settings".to_owned()
+        "Horizon Settings" | "CavernDS" | "Settings" | "CavernDS Settings" => {
+            "CavernDS Settings".to_owned()
         }
         other => other.to_owned(),
     }
@@ -458,8 +458,8 @@ fn fallback_row_description(title: &str) -> Option<&'static str> {
         "Accessibility Settings" | "Access." => Some(
             "Readability, contrast, narrator, subtitle, damage tilt, and visual comfort options.",
         ),
-        "Horizon Settings" | "Horizon / ShulkDS" | "ShulkDS" | "ShulkDS Settings" => Some(
-            "Configure ShulkDS handheld features, graphics quality, shaders, controller tuning, and updates.",
+        "Horizon Settings" | "CavernDS" | "Settings" | "CavernDS Settings" => Some(
+            "Configure CavernDS handheld features, graphics quality, shaders, controller tuning, and updates.",
         ),
         "Mods" => Some(
             "View installed native and content mods, toggle them on or off, and open their settings.",
@@ -2891,10 +2891,10 @@ mod tests {
         assert_eq!(root_tile_label("Music & Sounds..."), "Sounds");
         assert_eq!(root_tile_label("Video Settings..."), "Video");
         assert_eq!(root_tile_label("Skin Customization..."), "Skin");
-        assert_eq!(root_tile_label("Horizon Settings..."), "ShulkDS Settings");
+        assert_eq!(root_tile_label("Horizon Settings..."), "CavernDS Settings");
         assert_eq!(
-            root_tile_label("Horizon/ShulkDS Settings..."),
-            "ShulkDS Settings"
+            root_tile_label("CavernDS Settings..."),
+            "CavernDS Settings"
         );
     }
 

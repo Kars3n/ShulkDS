@@ -355,7 +355,7 @@ impl ShulkdsPanorama {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::ShulkdsEnd => "ShulkDS End",
+            Self::ShulkdsEnd => "The End",
             Self::Vanilla => "Vanilla",
             Self::Classic => "Classic",
             Self::ConsoleTu1 => "Console TU1",
@@ -1066,13 +1066,13 @@ impl Item {
                 "Open the classic Survival and Creative inventory menus on the top screen when pressing Y/E instead of the bottom-screen touch inventory and Console Creative catalog."
             }
             Item::ShulkdsAutoUpdates => {
-                "Check GitHub Releases when ShulkDS starts and prompt to download and install new updates."
+                "Check GitHub Releases when CavernDS starts and prompt to download and install new updates."
             }
             Item::ShulkdsLidSleep => {
-                "Put ShulkDS into low-power sleep when closing your clamshell handheld: wake onto the Pause menu, resume straight into gameplay like a 3DS, or turn lid sleep off."
+                "Put CavernDS into low-power sleep when closing your clamshell handheld: wake onto the Pause menu, resume straight into gameplay like a 3DS, or turn lid sleep off."
             }
             Item::ShulkdsDarkMode => {
-                "Use dark gray panels, tabs, and menus across all ShulkDS UIs instead of light gray."
+                "Use dark gray panels, tabs, and menus across all CavernDS UIs instead of light gray."
             }
             Item::ShulkdsPanorama => {
                 "Choose the rotating background panorama shown on the title screen."

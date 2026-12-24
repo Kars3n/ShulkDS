@@ -775,9 +775,9 @@ impl DualScreenPresenter {
             let ty = y + (h - 8.0) / 2.0;
             // Left badge: SHULK-DS | Preset Name
             let badge_text = if w >= 420.0 {
-                format!("SHULK-DS // {}", self.config.preset.display_name())
+                format!("CavernDS // {}", self.config.preset.display_name())
             } else {
-                format!("SHULK-DS // {}", self.config.preset.short_name())
+                format!("CavernDS // {}", self.config.preset.short_name())
             };
             batch.text(atlas, &badge_text, x + 8.0, ty, accent_color, false);
 

@@ -370,8 +370,8 @@ fn download(build: &Build, version: &str, shared: &Mutex<Shared>) -> Result<Stri
             &[],
         ));
     }
-    if about["version"].as_str() != Some(version) {
-        return Err(format!("That build is not for Starling {version}."));
+    if !releases::native_build_for_cavernds(&about, version) {
+        return Err(format!("That build is not for CavernDS {version}."));
     }
     let want = about["sha256"].as_str().unwrap_or_default().to_owned();
     if want.len() != 64 {
@@ -662,6 +662,9 @@ fn compile(version: &str, github: bool, shared: &Mutex<Shared>) -> Result<String
         }
     };
     let want = finished["sha256"].as_str().unwrap_or_default().to_owned();
+    if !releases::native_build_for_cavernds(&finished["build"], version) {
+        return Err(format!("That build is not for CavernDS {version}."));
+    }
     if !releases::native_build_matches(&finished["build"], releases::process_abi()) {
         return Err(horizon_client::lang::tr(
             "starling.native_builds.wrong_architecture",
@@ -1057,7 +1060,7 @@ impl Game<'_> {
                     "Native mods".to_owned(),
                     format!(
                         "{playing}{found} Native mods run with the game's full access. To add \
-                         one, open its .hnmod with Starling and press Compile on its row."
+                         one, open its .hnmod with CavernDS and press Compile on its row."
                     ),
                 )
             }
@@ -1080,7 +1083,7 @@ impl Game<'_> {
                     } else {
                         format!("{} is ready", label(name))
                     },
-                    "It plays from the next start. If it closes before it shows, Starling starts \
+                    "It plays from the next start. If it closes before it shows, CavernDS starts \
                      without it the time after."
                         .into(),
                 )
@@ -1133,7 +1136,7 @@ impl Game<'_> {
                          game can on this phone, so only compile mods you trust. It is sent to \
                          {server}, which compiles the game with your native mods in a few \
                          minutes; then the game restarts with them. If it closes before it shows, \
-                         Starling starts without it the time after.{on_github}"
+                         CavernDS starts without it the time after.{on_github}"
                     ),
                 )
             }

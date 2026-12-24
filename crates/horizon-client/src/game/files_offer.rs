@@ -1,10 +1,10 @@
 //! Android: the offer, over the title screen, to keep the game folder in shared storage (a
-//! Starling folder any file manager opens). Android's "all files" setting does the allowing, in a
+//! CavernDS folder any file manager opens). Android's "all files" setting does the allowing, in a
 //! task of its own; once allowed, a restart moves the player's files (android.rs
 //! `game_folder`). Turned down, it comes back from the folder buttons (Open Pack Folder...).
 //!
 //! After it, the offer of Horizon Android's worlds and resource packs (HorizonImport.java), for a
-//! player who set Starling up before the setup made it (game/setup.rs): on every start while
+//! player who set CavernDS up before the setup made it (game/setup.rs): on every start while
 //! Horizon Android is installed, until they came over.
 use super::Game;
 use super::setup::{HORIZON_LATER, horizon_answered};
@@ -61,7 +61,7 @@ pub(super) fn texts(stage: Stage) -> [&'static str; 4] {
     match stage {
         Stage::Ask => [
             "Keep your files where you can reach them",
-            "Starling can keep your worlds, packs, mods and screenshots in a Starling folder on \
+            "CavernDS can keep your worlds, packs, mods and screenshots in a CavernDS folder on \
              your phone's storage, which any file manager (and a computer over USB) opens. \
              Android will ask you to allow access to files for that.",
             "Set up",
@@ -69,13 +69,13 @@ pub(super) fn texts(stage: Stage) -> [&'static str; 4] {
         ],
         Stage::Waiting => [
             "Allow access to files",
-            "Turn on the switch for Starling in the screen that opened, then come back here.",
+            "Turn on the switch for CavernDS in the screen that opened, then come back here.",
             "Open it again",
             "Not now",
         ],
         Stage::Restart => [
             "All set",
-            "Restart Starling to move your worlds, packs and settings into the Starling folder. \
+            "Restart CavernDS to move your worlds, packs and settings into the CavernDS folder. \
              It copies them first: nothing is lost.",
             "Restart now",
             "Later",
@@ -88,7 +88,7 @@ fn card_texts(card: Card) -> [&'static str; 4] {
         Card::Folder(stage) => texts(stage),
         Card::Horizon(false) => [
             "Coming from Horizon Android?",
-            "Horizon Android is part of Starling now: bring your worlds and resource packs over. \
+            "Copy your worlds and resource packs into CavernDS. \
              Close Horizon Android first, then, in the folder that opens, tap Use this folder and \
              Allow. They are copied: Horizon Android keeps its own.",
             "Bring them over",

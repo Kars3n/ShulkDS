@@ -1,23 +1,18 @@
-//! Where Starling's releases come out, and what of a release is Starling's: for the update prompt
-//! (game/update_offer.rs) and the native mod builds (game/native_builds.rs), on Android.
-//!
-//! Starling and Horizon Android are one project now, in the organisation's repository
-//! (starling-client/starling); Starling's own (JuanLuci/starling) is where its releases came out
-//! before, and still do until the merged one. Both are asked, the organisation's first, so an
-//! install follows the releases wherever they come out. The organisation's repository also holds
-//! Horizon Android's releases (its APKs are named after it) and preview builds of Starling
-//! (`starling-preview-...`): only an APK named `starling-<version>-...` is an update.
+//! CavernDS Android app updates and native mod builds.
 
-/// The repositories, as GitHub's API names them.
-pub const REPOSITORIES: [&str; 1] = ["NaiSenshin/ShulkDS"];
+/// Only the CavernDS fork supplies releases for this app.
+pub const REPOSITORIES: [&str; 1] = ["Kars3n/ShulkDS"];
 
-/// Resolves `(repositories, asset_prefix, allow_override)` for an Android `applicationId`.
-/// Release builds (`dev.shulkds.client`) query `REPOSITORIES` (`NaiSenshin/ShulkDS`) with prefix
-/// `"shulkds"`.
+/// Resolves (repositories, APK prefix, allow override) for the installed package.
 pub fn channel_for_package(
-    _package_id: Option<&str>,
+    package_id: Option<&str>,
 ) -> (&'static [&'static str], &'static str, bool) {
-    (&REPOSITORIES, "shulkds", false)
+    let prefix = match package_id {
+        Some("dev.kars3n.cavernds.dev") => "cavernds-dev",
+        Some("dev.kars3n.cavernds.preview") => "cavernds-preview",
+        _ => "cavernds",
+    };
+    (&REPOSITORIES, prefix, false)
 }
 
 /// A repository's latest release, as GitHub's API serves it.
@@ -41,7 +36,7 @@ pub fn newer(latest: &str, current: &str) -> bool {
     numbers(latest) > numbers(current)
 }
 
-/// A ShulkDS release's APK.
+/// A CavernDS release's APK.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Update {
     /// Without its `v`: `1.0.2`.
@@ -70,6 +65,13 @@ pub const fn process_abi() -> &'static str {
     } else {
         "arm64-v8a"
     }
+}
+
+/// A native mod library replaces the game engine. The version alone is shared
+/// with ShulkDS, so require the fork's app identity before using a build.
+pub fn native_build_for_cavernds(about: &serde_json::Value, version: &str) -> bool {
+    about["application_id"].as_str() == Some("dev.kars3n.cavernds")
+        && about["version"].as_str() == Some(version)
 }
 
 /// Whether a native build's metadata targets this process. Metadata published
@@ -144,7 +146,7 @@ pub fn update_in_with_prefix(
 }
 
 fn update_for_abi(latest: &serde_json::Value, current: &str, abi: &str) -> Option<Update> {
-    update_in_with_prefix(latest, current, abi, "shulkds")
+    update_in_with_prefix(latest, current, abi, "cavernds")
 }
 
 /// Extract up to 6 concise bullet points from a release body's `## Highlights` section.
@@ -321,6 +323,17 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn native_builds_must_belong_to_this_fork_and_version() {
+        let mut build = json!({"version":"1.1.1","abi":"arm64-v8a"});
+        assert!(!native_build_for_cavernds(&build, "1.1.1"));
+        build["application_id"] = json!("dev.shulkds.client");
+        assert!(!native_build_for_cavernds(&build, "1.1.1"));
+        build["application_id"] = json!("dev.kars3n.cavernds");
+        assert!(!native_build_for_cavernds(&build, "1.1.2"));
+        assert!(native_build_for_cavernds(&build, "1.1.1"));
+    }
+
+    #[test]
     fn native_build_metadata_must_match_the_process_before_downloading() {
         let abis = ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"];
         for target in abis {
@@ -351,30 +364,30 @@ mod tests {
     #[test]
     fn updates_select_the_process_abi_even_when_another_apk_is_listed_first() {
         let all = json!({"tag_name":"v0.3.0", "assets":[
-            asset("shulkds-0.3.0-arm64-v8a.apk"), asset("shulkds-0.3.0-armeabi-v7a.apk"),
-            asset("shulkds-0.3.0-x86.apk"), asset("shulkds-0.3.0-x86_64.apk")
+            asset("cavernds-0.3.0-arm64-v8a.apk"), asset("cavernds-0.3.0-armeabi-v7a.apk"),
+            asset("cavernds-0.3.0-x86.apk"), asset("cavernds-0.3.0-x86_64.apk")
         ]});
         for abi in ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"] {
             assert_eq!(
                 update_for_abi(&all, "0.2.3", abi).unwrap().name,
-                format!("shulkds-0.3.0-{abi}.apk")
+                format!("cavernds-0.3.0-{abi}.apk")
             );
         }
         let release = json!({"tag_name":"v0.3.0", "assets":[
-            asset("shulkds-0.3.0-arm64-v8a.apk"), asset("shulkds-0.3.0-armeabi-v7a.apk")
+            asset("cavernds-0.3.0-arm64-v8a.apk"), asset("cavernds-0.3.0-armeabi-v7a.apk")
         ]});
         assert_eq!(
             update_for_abi(&release, "0.2.3", "armeabi-v7a")
                 .unwrap()
                 .name,
-            "shulkds-0.3.0-armeabi-v7a.apk"
+            "cavernds-0.3.0-armeabi-v7a.apk"
         );
         assert_eq!(
             update_for_abi(&release, "0.2.3", "arm64-v8a").unwrap().name,
-            "shulkds-0.3.0-arm64-v8a.apk"
+            "cavernds-0.3.0-arm64-v8a.apk"
         );
         let arm64_only =
-            json!({"tag_name":"v0.3.0", "assets":[asset("shulkds-0.3.0-arm64-v8a.apk")]});
+            json!({"tag_name":"v0.3.0", "assets":[asset("cavernds-0.3.0-arm64-v8a.apk")]});
         assert!(update_for_abi(&arm64_only, "0.2.3", "armeabi-v7a").is_none());
     }
 
@@ -437,23 +450,25 @@ mod tests {
     }
 
     #[test]
-    fn only_starlings_own_apk_is_an_update() {
-        // Horizon Android's last release, the organisation's latest today: not ShulkDS's.
+    fn only_cavernds_apks_are_updates() {
+        let upstream =
+            json!({"tag_name": "v1.1.1", "assets": [asset("shulkds-1.1.1-arm64-v8a.apk")]});
+        assert_eq!(update_for_abi(&upstream, "1.1.0", "arm64-v8a"), None);
         let horizon =
             json!({"tag_name": "v0.7.8", "assets": [asset("Horizon-Android-0.7.8-arm64-v8a.apk")]});
         assert_eq!(update_for_abi(&horizon, "0.2.2", "arm64-v8a"), None);
         // A preview build is another app, signed with another key.
         let preview =
-            json!({"tag_name": "v0.8.0", "assets": [asset("shulkds-preview-0.8.0-arm64-v8a.apk")]});
+            json!({"tag_name": "v0.8.0", "assets": [asset("cavernds-preview-0.8.0-arm64-v8a.apk")]});
         assert_eq!(update_for_abi(&preview, "0.2.2", "arm64-v8a"), None);
         let release = json!({"tag_name": "v0.8.0", "assets": [
-            asset("shulkds-preview-0.8.0-arm64-v8a.apk"),
+            asset("cavernds-preview-0.8.0-arm64-v8a.apk"),
             asset("StarlingVisuals.zip"),
-            asset("shulkds-0.8.0-arm64-v8a.apk"),
+            asset("cavernds-0.8.0-arm64-v8a.apk"),
         ]});
         let update = update_for_abi(&release, "0.2.2", "arm64-v8a").unwrap();
         assert_eq!(update.version, "0.8.0");
-        assert_eq!(update.name, "shulkds-0.8.0-arm64-v8a.apk");
+        assert_eq!(update.name, "cavernds-0.8.0-arm64-v8a.apk");
         assert_eq!(update.sha256.as_deref(), Some("ab"));
         assert_eq!(
             update_for_abi(&release, "0.8.0", "arm64-v8a"),
@@ -466,7 +481,7 @@ mod tests {
     fn the_newest_repository_wins_and_a_tie_keeps_the_first() {
         let update = |version: &str, url: &str| Update {
             version: version.into(),
-            name: format!("shulkds-{version}-arm64-v8a.apk"),
+            name: format!("cavernds-{version}-arm64-v8a.apk"),
             url: url.into(),
             api_asset_url: url.into(),
             sums_url: None,
@@ -492,29 +507,29 @@ mod tests {
             "assets": [
                 {
                     "name": "SHA256SUMS.txt",
-                    "url": "https://api.github.com/repos/NaiSenshin/ShulkDS/releases/assets/99",
-                    "browser_download_url": "https://github.com/NaiSenshin/ShulkDS/releases/download/v1.0.2/SHA256SUMS.txt",
+                    "url": "https://api.github.com/repos/Kars3n/ShulkDS/releases/assets/99",
+                    "browser_download_url": "https://github.com/Kars3n/ShulkDS/releases/download/v1.0.2/SHA256SUMS.txt",
                     "size": 120
                 },
                 {
-                    "name": "shulkds-1.0.2-arm64-v8a.apk",
-                    "url": "https://api.github.com/repos/NaiSenshin/ShulkDS/releases/assets/100",
-                    "browser_download_url": "https://github.com/NaiSenshin/ShulkDS/releases/download/v1.0.2/shulkds-1.0.2-arm64-v8a.apk",
+                    "name": "cavernds-1.0.2-arm64-v8a.apk",
+                    "url": "https://api.github.com/repos/Kars3n/ShulkDS/releases/assets/100",
+                    "browser_download_url": "https://github.com/Kars3n/ShulkDS/releases/download/v1.0.2/cavernds-1.0.2-arm64-v8a.apk",
                     "size": 52_000_000
                 }
             ]
         });
         assert!(update_in_with_prefix(&release, "1.0.1", "arm64-v8a", "other").is_none());
-        let u = update_in_with_prefix(&release, "1.0.1", "arm64-v8a", "shulkds").unwrap();
+        let u = update_in_with_prefix(&release, "1.0.1", "arm64-v8a", "cavernds").unwrap();
         assert_eq!(u.version, "1.0.2");
-        assert_eq!(u.name, "shulkds-1.0.2-arm64-v8a.apk");
+        assert_eq!(u.name, "cavernds-1.0.2-arm64-v8a.apk");
         assert_eq!(
             u.api_asset_url,
-            "https://api.github.com/repos/NaiSenshin/ShulkDS/releases/assets/100"
+            "https://api.github.com/repos/Kars3n/ShulkDS/releases/assets/100"
         );
         assert_eq!(
             u.sums_url.as_deref(),
-            Some("https://api.github.com/repos/NaiSenshin/ShulkDS/releases/assets/99")
+            Some("https://api.github.com/repos/Kars3n/ShulkDS/releases/assets/99")
         );
         assert_eq!(
             u.highlights,
@@ -528,8 +543,8 @@ mod tests {
     #[test]
     fn sha256_from_sums_parses_standard_lines() {
         let hex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-        let text = format!("{hex}  shulkds-1.0.2-arm64-v8a.apk\n");
-        let parsed = sha256_from_sums(&text, "shulkds-1.0.2-arm64-v8a.apk").unwrap();
+        let text = format!("{hex}  cavernds-1.0.2-arm64-v8a.apk\n");
+        let parsed = sha256_from_sums(&text, "cavernds-1.0.2-arm64-v8a.apk").unwrap();
         let got_hex: String = parsed.iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(got_hex, hex);
         assert_eq!(sha256_from_sums(&text, "other.apk"), None);
@@ -545,16 +560,25 @@ mod tests {
     #[test]
     fn release_package_locks_to_public_github() {
         assert_eq!(
-            channel_for_package(Some("dev.shulkds.client")),
-            (&["NaiSenshin/ShulkDS"][..], "shulkds", false)
+            channel_for_package(Some("dev.kars3n.cavernds")),
+            (&["Kars3n/ShulkDS"][..], "cavernds", false)
         );
         assert_eq!(
             channel_for_package(None),
-            (&["NaiSenshin/ShulkDS"][..], "shulkds", false)
+            (&["Kars3n/ShulkDS"][..], "cavernds", false)
         );
+        for (package, prefix) in [
+            ("dev.kars3n.cavernds.dev", "cavernds-dev"),
+            ("dev.kars3n.cavernds.preview", "cavernds-preview"),
+        ] {
+            assert_eq!(
+                channel_for_package(Some(package)),
+                (&["Kars3n/ShulkDS"][..], prefix, false)
+            );
+        }
         assert_eq!(
             latest_url(REPOSITORIES[0]),
-            "https://api.github.com/repos/NaiSenshin/ShulkDS/releases/latest"
+            "https://api.github.com/repos/Kars3n/ShulkDS/releases/latest"
         );
     }
 

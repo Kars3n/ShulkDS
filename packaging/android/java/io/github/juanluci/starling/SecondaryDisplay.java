@@ -215,10 +215,10 @@ public final class SecondaryDisplay {
             next.show();
             presentation = next;
             currentDisplayId = target.getDisplayId();
-            Log.i(TAG, "ShulkDS: showing secondary Presentation on display "
+            Log.i(TAG, "CavernDS: showing secondary Presentation on display "
                     + currentDisplayId + " (" + target.getName() + ")");
         } catch (RuntimeException e) {
-            Log.w(TAG, "ShulkDS: could not show secondary Presentation on display "
+            Log.w(TAG, "CavernDS: could not show secondary Presentation on display "
                     + target.getDisplayId(), e);
             dismissCurrent();
         }
@@ -237,7 +237,7 @@ public final class SecondaryDisplay {
                 }
                 old.dismiss();
             } catch (RuntimeException e) {
-                Log.w(TAG, "ShulkDS: error dismissing secondary Presentation", e);
+                Log.w(TAG, "CavernDS: error dismissing secondary Presentation", e);
             }
         }
     }

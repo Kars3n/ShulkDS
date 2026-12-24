@@ -18048,7 +18048,7 @@ impl ApplicationHandler for Game<'_> {
         };
         self.fullscreen = horizon_client::window::FullscreenState::new(fullscreen);
         let attributes = Window::default_attributes()
-            .with_title("ShulkDS (Horizon Dual-Screen)")
+            .with_title("CavernDS (Horizon Dual-Screen)")
             .with_window_icon(horizon_client::window::icon());
         // Wayland names the window by its app id, which the horizon.desktop entry matches.
         #[cfg(target_os = "linux")]
@@ -18126,7 +18126,7 @@ impl ApplicationHandler for Game<'_> {
             let known_scale = self.window.as_ref().map(|w| w.scale_factor());
             let sec_logical = shulkds_desktop_window_logical_size(event_loop, known_scale, sec_px);
             let sec_attrs = Window::default_attributes()
-                .with_title("ShulkDS - Bottom Screen [Touch Dashboard]")
+                .with_title("CavernDS - Bottom Screen [Touch Dashboard]")
                 .with_inner_size(sec_logical);
             if let Ok(sec_w) = event_loop.create_window(sec_attrs) {
                 let sec_arc = Arc::new(sec_w);
@@ -18135,14 +18135,14 @@ impl ApplicationHandler for Game<'_> {
                         Ok(comp) => {
                             let csize = comp.size();
                             log::info!(
-                                "ShulkDS: attached desktop secondary window {}x{} (preset: {})",
+                                "CavernDS: attached desktop secondary window {}x{} (preset: {})",
                                 csize[0],
                                 csize[1],
                                 self.shulkds.config.preset.short_name()
                             );
                             self.secondary_compositor = Some(comp);
                         }
-                        Err(e) => log::warn!("ShulkDS: secondary compositor init: {e}"),
+                        Err(e) => log::warn!("CavernDS: secondary compositor init: {e}"),
                     }
                 }
                 self.secondary_window = Some(sec_arc);
@@ -18280,7 +18280,7 @@ impl Game<'_> {
                     self.shulkds.dashboard.last_bottom_sig = 0;
                     self.shulkds.dashboard.last_bottom_present = None;
                     log::info!(
-                        "ShulkDS: locked desktop secondary window to {}x{} at scale {:.2}",
+                        "CavernDS: locked desktop secondary window to {}x{} at scale {:.2}",
                         sec_px[0],
                         sec_px[1],
                         scale_factor
@@ -18294,7 +18294,7 @@ impl Game<'_> {
                         self.shulkds.dashboard.last_bottom_sig = 0;
                         self.shulkds.dashboard.last_bottom_present = None;
                         log::info!(
-                            "ShulkDS: resized desktop secondary window to {}x{}",
+                            "CavernDS: resized desktop secondary window to {}x{}",
                             size.width,
                             size.height
                         );
@@ -18416,7 +18416,7 @@ impl Game<'_> {
                 }
                 self.shulkds.resize(fit_px[0], fit_px[1]);
                 log::info!(
-                    "ShulkDS: locked primary Game window to {}x{} at scale {:.2}",
+                    "CavernDS: locked primary Game window to {}x{} at scale {:.2}",
                     fit_px[0],
                     fit_px[1],
                     scale_factor
@@ -20209,7 +20209,7 @@ impl Game<'_> {
                     match attached {
                         Ok(comp) => {
                             log::info!(
-                                "ShulkDS: attached secondary Android surface {}x{}",
+                                "CavernDS: attached secondary Android surface {}x{}",
                                 size[0],
                                 size[1]
                             );
@@ -20224,7 +20224,7 @@ impl Game<'_> {
                             self.shulkds.resize(top_size.width, top_size.height);
                         }
                         Err(e) => {
-                            log::warn!("ShulkDS: secondary Android surface attach failed: {e}");
+                            log::warn!("CavernDS: secondary Android surface attach failed: {e}");
                             self.secondary_surface_gen = next_gen;
                         }
                     }
@@ -20237,7 +20237,7 @@ impl Game<'_> {
         if sleeping && !self.lid_sleeping {
             self.lid_sleeping = true;
             log::info!(
-                "ShulkDS: entering clamshell sleep (mode: {})",
+                "CavernDS: entering clamshell sleep (mode: {})",
                 self.settings.extras.shulkds_lid_sleep.name()
             );
             if self.settings.extras.shulkds_lid_sleep
@@ -20267,7 +20267,7 @@ impl Game<'_> {
             self.platform_enter_sleep();
         } else if !sleeping && self.lid_sleeping {
             self.lid_sleeping = false;
-            log::info!("ShulkDS: waking from clamshell sleep");
+            log::info!("CavernDS: waking from clamshell sleep");
             let now = Instant::now();
             self.previous = now;
             self.frame_end = now;
@@ -22892,7 +22892,7 @@ impl Loading {
         };
         self.fullscreen = horizon_client::window::FullscreenState::new(fullscreen);
         let attributes = Window::default_attributes()
-            .with_title("ShulkDS (Horizon Dual-Screen)")
+            .with_title("CavernDS (Horizon Dual-Screen)")
             .with_window_icon(horizon_client::window::icon());
         // Wayland names the window by its app id, which the horizon.desktop entry matches.
         #[cfg(target_os = "linux")]
@@ -23028,7 +23028,7 @@ impl Loading {
                     r.resize(fit_px[0], fit_px[1]);
                 }
                 log::info!(
-                    "ShulkDS: locked startup window to {}x{} at scale {:.2}",
+                    "CavernDS: locked startup window to {}x{} at scale {:.2}",
                     fit_px[0],
                     fit_px[1],
                     scale_factor
@@ -23359,14 +23359,14 @@ impl Loading {
             left,
             y,
             color::TEXT,
-            "Horizon could not start",
+            "CavernDS could not start",
         );
         y += 40.0;
         let detail = if horizon_client::platform::registered() {
             // Android: the prepared folder, zipped, comes in through "Open with" or the picker.
             format!(
-                "{failure}\n\nStarling needs the Minecraft resources horizon-prepare makes from your \
-                 own copy of the game. Zip that folder, then open the zip with Starling from your \
+                "{failure}\n\nCavernDS needs the Minecraft resources horizon-prepare makes from your \
+                 own copy of the game. Zip that folder, then open the zip with CavernDS from your \
                  file manager, or tap anywhere here to pick it."
             )
         } else {

@@ -1,20 +1,11 @@
-ShulkDS `1.1.1` adds the featured `shulk.sensh.in` server card, a dedicated in-game Server Menu, a BisectHosting partner banner, and general engine and gameplay fixes.
+# CavernDS for Android
 
-> **Disclaimer:** Unofficial community port built on Horizon and Starling. You must provide your own legally owned copy of Minecraft: Java Edition.
+CavernDS is an independent fork of [ShulkDS 1.1.1](https://github.com/NaiSenshin/ShulkDS/tree/edc2d605698a4b2efbf741ce6f9735b1ab1a18f9) by NaiSenshin and contributors. It keeps the dual-screen interface and controls for handhelds such as the AYN Thor and Retroid Pocket Duo.
 
-## Highlights
-
-- **Featured Official Server Card:** The Multiplayer menu now highlights `shulk.sensh.in` at the top of the list.
-- **New In-Game Server Menu:** Press D-Pad Right while playing on `shulk.sensh.in` to open a dedicated top-screen menu with Homes, TPA, Enchants, and Commands tabs.
-- **BisectHosting Partner Banner:** Added a quick link in the Multiplayer screen for 25% off your own server with code SHULK.
-- **Engine & Gameplay Fixes:** Various general fixes across brewing, particles, mobs, growth, motion, and auto-smelt/XP handling.
+This unofficial community project builds on Horizon and Starling. It is not approved by or associated with Mojang or Microsoft. You need a Microsoft account that owns Minecraft: Java Edition. Game files are downloaded on your device.
 
 ## Install
 
-- Update in-game via **Options -> ShulkDS Settings -> Check for Updates**, or download and install **`shulkds-1.1.1-arm64-v8a.apk`** over an existing ShulkDS release build.
+Install the CavernDS APK for your device. The AYN Thor uses `cavernds-1.1.1-arm64-v8a.apk`. CavernDS installs alongside ShulkDS and uses its own sign-in and game files. With shared storage enabled, its folder is `/sdcard/CavernDS`.
 
-## SHA-256
-
-```text
-223afb23017800b549b2e9902085a765cc6e95af91e92f7a418d1f5c4af4a1e3  shulkds-1.1.1-arm64-v8a.apk
-```
+Back up your worlds before copying them to CavernDS or opening them in Java Edition 26.4. Keep the original saves until you have checked the copies.

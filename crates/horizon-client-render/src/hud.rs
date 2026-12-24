@@ -2239,7 +2239,7 @@ impl HudAtlas {
             ),
             (
                 "shulkds/logo_dualscreen",
-                include_bytes!("../assets/shulkds/logo_dualscreen.png"),
+                include_bytes!("../assets/cavernds/title.png"),
             ),
             (
                 "shulkds/server_logo",
@@ -2251,7 +2251,7 @@ impl HudAtlas {
             ),
             (
                 "shulkds/logo_loading",
-                include_bytes!("../assets/shulkds/logo_loading.png"),
+                include_bytes!("../assets/cavernds/loading.png"),
             ),
             (
                 "shulkds/virtual_mouse",
@@ -2453,11 +2453,11 @@ impl HudAtlas {
             "horizon/ui-text".into(),
             rect(0, 0, width, text_rows, width, text_rows),
         );
-        // Embed the ShulkDS loading logo into the boot atlas so frame 1 shows
+        // Embed the CavernDS loading logo into the boot atlas so frame 1 shows
         // the exact loading screen with no intermediate text boot screen.
         let mut glyph_top = text_rows + 4;
         if let Ok((lw, lh, rgba)) =
-            decode_bytes(include_bytes!("../assets/shulkds/logo_loading.png"))
+            decode_bytes(include_bytes!("../assets/cavernds/loading.png"))
             && lw <= width
             && logo_top + lh + 4 <= height
         {

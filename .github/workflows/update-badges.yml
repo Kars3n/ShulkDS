@@ -33,7 +33,7 @@ jobs:
           headers = {
               "Accept": "application/vnd.github+json",
               "Authorization": f"Bearer {token}",
-              "User-Agent": "shulkds-badge-updater",
+              "User-Agent": "cavernds-badge-updater",
           }
 
           releases = []
@@ -75,7 +75,7 @@ jobs:
                   return resp.read()
 
           dl_label = urllib.parse.quote(fmt_metric(total_downloads), safe="")
-          dl_url = f"https://img.shields.io/badge/downloads-{dl_label}-4e357c"
+          dl_url = f"https://img.shields.io/badge/downloads-{dl_label}-316c61"
           (badges_dir / "downloads.svg").write_bytes(fetch_svg(dl_url))
 
           latest = next(
@@ -85,7 +85,7 @@ jobs:
           if latest and latest.get("tag_name"):
               tag = latest["tag_name"].replace("-", "--").replace("_", "__")
               tag_q = urllib.parse.quote(tag, safe="")
-              rel_url = f"https://img.shields.io/badge/ShulkDS-{tag_q}-6b428a"
+              rel_url = f"https://img.shields.io/badge/CavernDS-{tag_q}-287771"
               (badges_dir / "release.svg").write_bytes(fetch_svg(rel_url))
 
           print(f"Updated downloads={total_downloads} ({fmt_metric(total_downloads)})")

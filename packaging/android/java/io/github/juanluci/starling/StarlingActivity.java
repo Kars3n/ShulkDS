@@ -72,7 +72,7 @@ import javax.crypto.spec.GCMParameterSpec;
 
 /**
  * The game runs in libhorizon_android (NativeActivity); this only does what the NDK cannot:
- * tells the game where its folder is (Starling in shared storage once the player allows it), hides the
+ * tells the game where its folder is (CavernDS in shared storage once the player allows it), hides the
  * system bars, keeps the screen on while the game is in front, tells the game how tall the
  * on-screen keyboard is (it no longer shrinks the window since edge-to-edge), and ends the
  * process with the activity, since the game's event loop cannot start twice in one process.
@@ -197,8 +197,8 @@ public class StarlingActivity extends NativeActivity {
     /** Cached maximum hardware-supported refresh rate for the primary display. */
     private volatile float cachedMaxRefreshRate;
 
-    /** Shared storage's ShulkDS folder when the player allowed the app to use it, else null:
-     *  ShulkDSDev for ShulkDS Dev (build_apk.py --dev) and ShulkDSPreview for ShulkDS Preview
+    /** Shared storage's CavernDS folder when the player allowed the app to use it, else null:
+     *  CavernDSDev for CavernDS Dev (build_apk.py --dev) and CavernDSPreview for CavernDS Preview
      *  (--preview), which keep out of the release's. */
     static String sharedFolder(Context context) {
         boolean allowed = Build.VERSION.SDK_INT >= 30
@@ -206,8 +206,8 @@ public class StarlingActivity extends NativeActivity {
                 : context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                         == PackageManager.PERMISSION_GRANTED;
         String id = context.getPackageName();
-        String name = id.endsWith(".dev") ? "ShulkDSDev"
-                : id.endsWith(".preview") ? "ShulkDSPreview" : "ShulkDS";
+        String name = id.endsWith(".dev") ? "CavernDSDev"
+                : id.endsWith(".preview") ? "CavernDSPreview" : "CavernDS";
         return allowed
                 ? new File(Environment.getExternalStorageDirectory(), name).getPath()
                 : null;
@@ -836,7 +836,7 @@ public class StarlingActivity extends NativeActivity {
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         message.setSpan(new StyleSpan(Typeface.BOLD), 0, warning.length(),
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        message.append("\n\nThe game another server sends back runs inside Starling with full "
+        message.append("\n\nThe game another server sends back runs inside CavernDS with full "
                 + "access, including your worlds and your signed-in account. Only use a server you "
                 + "run yourself or fully trust. Your native mods are the only files sent to it.");
 
@@ -880,14 +880,14 @@ public class StarlingActivity extends NativeActivity {
         return names.toString();
     }
 
-    /** Whether the player allowed the Starling folder (they may have just come back from it). */
+    /** Whether the player allowed the CavernDS folder (they may have just come back from it). */
     public boolean fileAccessAllowed() {
         return sharedFolder(this) != null;
     }
 
     /**
-     * Android's setting that allows the Starling folder, in a task of its own: home and Starling's
-     * icon bring the player back to the game, not to the setting.
+     * Open the CavernDS folder permission in a separate task so the launcher icon
+     * always returns the player to the game.
      */
     public void openFileAccessSettings() {
         if (Build.VERSION.SDK_INT < 30) {
@@ -1003,7 +1003,7 @@ public class StarlingActivity extends NativeActivity {
             }
         }
         // A folder the Files app can't show at all (the app's own native mods) is the game's to
-        // explain: it offers the Starling folder.
+        // explain: it offers the CavernDS folder.
         if (id != null || shared) {
             runOnUiThread(new Runnable() {
                 @Override
@@ -1096,7 +1096,7 @@ public class StarlingActivity extends NativeActivity {
         if (clipboard == null) {
             return false;
         }
-        clipboard.setPrimaryClip(ClipData.newPlainText("Starling", text));
+        clipboard.setPrimaryClip(ClipData.newPlainText("CavernDS", text));
         return true;
     }
 
@@ -1139,7 +1139,7 @@ public class StarlingActivity extends NativeActivity {
         }
     }
 
-    /** This APK's Android applicationId (e.g. dev.shulkds.client or dev.shulkds.client.dev). */
+    /** This APK's Android applicationId (e.g. dev.kars3n.cavernds or dev.kars3n.cavernds.dev). */
     public String packageId() {
         return getPackageName();
     }

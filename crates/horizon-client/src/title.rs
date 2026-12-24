@@ -2494,7 +2494,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     }
                 }
                 let version = format!(
-                    "Horizon/ShulkDS v{} ({})",
+                    "CavernDS v{} ({})",
                     horizon_core::release::VERSION,
                     horizon_core::VANILLA_VERSION
                 );

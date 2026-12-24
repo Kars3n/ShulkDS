@@ -387,10 +387,10 @@ pub fn draw(
 
 /// `LoadingOverlay.MOJANG_STUDIOS_LOGO_LOCATION`, from the player's own resources.
 pub const MOJANG_STUDIOS_LOGO: &str = "gui/title/mojangstudios";
-/// ShulkDS splash/loading logo (`#1B1424` background).
+/// CavernDS splash/loading logo (`#102E30` background).
 pub const SHULKDS_LOADING_LOGO: &str = "shulkds/logo_loading";
-/// ShulkDS splash/loading background (`#1B1424`, ABGR `u32`).
-pub const SHULKDS_LOADING_BACKGROUND: u32 = 0xFF24_141B;
+/// CavernDS splash/loading background (`#102E30`, ABGR `u32`).
+pub const SHULKDS_LOADING_BACKGROUND: u32 = 0xFF30_2E10;
 
 /// `LoadingOverlay.extractRenderState`'s logo on a GUI `w` x `h`: the left
 /// half's corner, then each half's width and height.
@@ -484,7 +484,7 @@ pub fn draw_loading_overlay(
     );
 }
 
-/// ShulkDS loading overlay: `#1B1424` background matching the Android splash
+/// CavernDS loading overlay: `#102E30` background matching the Android splash
 /// screen, centered `shulkds/logo_loading`, progress bar, and status line.
 pub fn draw_shulkds_loading_overlay(
     batch: &mut HudBatch,
@@ -495,7 +495,7 @@ pub fn draw_shulkds_loading_overlay(
     draw_shulkds_loading_overlay_alpha(batch, atlas, line, progress, 1.0);
 }
 
-/// ShulkDS loading overlay with configurable opacity (`0.0..=1.0`) for smooth fade-out.
+/// CavernDS loading overlay with configurable opacity (`0.0..=1.0`) for smooth fade-out.
 pub fn draw_shulkds_loading_overlay_alpha(
     batch: &mut HudBatch,
     atlas: &HudAtlas,

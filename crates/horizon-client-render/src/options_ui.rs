@@ -4213,7 +4213,7 @@ impl OptionsUi {
                     }
                 }
                 rows.push(Row::Note(
-                    "Horizon/ShulkDS's own packs, and Iris and OptiFine ones".into(),
+                    "CavernDS's own packs, and Iris and OptiFine ones".into(),
                 ));
                 rows.push(Row::Note(shader_folder_note()));
                 rows.push(pick(choice.is_none(), "Off", Act::PickShaderPack(None)));
@@ -4580,14 +4580,18 @@ impl OptionsUi {
                 let y = (33.0 + 30.0f32).min(h - 33.0 - 76.0);
                 let x = cx - 105.0;
                 if ON_A_PHONE {
-                    // Starling's founders, then the game it is built on (THIRD_PARTY_NOTICES.md).
-                    for (i, key) in ["starling.credits.founders", "starling.credits.horizon"]
-                        .into_iter()
-                        .enumerate()
+                    // Keep the upstream authors visible in this fork's credits.
+                    for (i, key) in [
+                        "cavernds.credits.shulkds",
+                        "starling.credits.founders",
+                        "starling.credits.horizon",
+                    ]
+                    .into_iter()
+                    .enumerate()
                     {
                         out.push(Widget {
                             x: 0.0,
-                            y: y - 26.0 + 12.0 * i as f32,
+                            y: y - 38.0 + 12.0 * i as f32,
                             w,
                             h: 9.0,
                             kind: WKind::Text {

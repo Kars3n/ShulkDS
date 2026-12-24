@@ -1,7 +1,7 @@
 //! ShulkDS: Dual-Screen 3DS-Inspired Modern Main Menu & Title Sub-Pages.
 //!
 //! Splits title navigation across both displays cleanly:
-//! - **Top Screen:** Atmospheric panorama with crisp Minecraft + ShulkDS branding,
+//! - **Top Screen:** Atmospheric panorama with crisp CavernDS branding,
 //!   live animated 3D player avatar, or rich Hero Showcase cards previewing the selected
 //!   world, live world-creation blueprint, or live multiplayer server status.
 //! - **Bottom Screen:** Touch-first modern dark-slate 3DS hub with large Hero cards,
@@ -693,7 +693,7 @@ impl Game<'_> {
             let hy = oy + panel_pad;
             batch.text_scaled(
                 &self.gui.atlas,
-                "ShulkDS > Update",
+                "CavernDS > Update",
                 ix + 1.0,
                 hy + 1.0,
                 1.0,
@@ -714,7 +714,7 @@ impl Game<'_> {
             let hdr = if upd.version.is_empty() {
                 upd.stage_title.clone()
             } else {
-                format!("ShulkDS v{} Available", upd.version)
+                format!("CavernDS v{} Available", upd.version)
             };
             let (hdr_fit, hs) = self.fit_text_width(&hdr, card_w - 18.0, 1.08);
             batch.text_scaled(
@@ -855,7 +855,7 @@ impl Game<'_> {
 
                 // Subtle bottom footer bar
                 let ver = format!(
-                    "Horizon/ShulkDS v{} ({})",
+                    "CavernDS v{} ({})",
                     horizon_core::release::VERSION,
                     horizon_core::VANILLA_VERSION
                 );
@@ -1831,7 +1831,7 @@ impl Game<'_> {
                         Some(horizon_client::multiplayer::Ping::Pinging) | None => (
                             "Pinging...".to_owned(),
                             rgba(218, 178, 255, 255),
-                            "Official Server".to_owned(),
+                            "Community Server".to_owned(),
                             horizon_core::version::VANILLA_VERSION.to_owned(),
                             "Survival · Custom Enchants · Homes".to_owned(),
                         ),
@@ -2040,7 +2040,7 @@ impl Game<'_> {
                     );
                 }
                 let hint = "Select a server below, or tap Direct Connection";
-                let bisect_hint = "BisectHosting: 25% off at bisecthosting.com/SHULK";
+                let bisect_hint = "ShulkDS referral: bisecthosting.com/SHULK";
                 let foot_y = oy + outer_h - panel_pad - 8.0;
                 let (b_fit, bs) = self.fit_text_width(bisect_hint, inner_w * 0.52, 0.78);
                 let bw_txt = HudBatch::text_width(&self.gui.atlas, &b_fit) * bs;
@@ -2353,7 +2353,7 @@ impl Game<'_> {
             bx,
             by,
             [ix, util_y, uw, util_h],
-            "ShulkDS",
+            "CavernDS",
             [
                 rgba(204, 108, 255, 255),
                 rgba(232, 148, 255, 255),
@@ -2409,7 +2409,7 @@ impl Game<'_> {
         let pulse = 0.5 + 0.5 * (t * 3.0).sin();
         let bob = (t * 2.6).sin() * 1.4;
 
-        let label = "NEW SHULK OFFICIAL SERVER!";
+        let label = "SHULKDS COMMUNITY SERVER";
         let max_inner = (tw - 8.0).max(60.0);
         let (lbl_fit, sc) = self.fit_text_width(label, max_inner, 0.72);
         let ltw = HudBatch::text_width(a, &lbl_fit) * sc;
@@ -4240,7 +4240,7 @@ impl Game<'_> {
 
         let tx = icon_x + 14.0;
         let avail = (pill_x - 5.0 - tx).max(40.0);
-        let promo = "BisectHosting: 25% off your own server!";
+        let promo = "BisectHosting · ShulkDS referral";
         let (p_fit, ps) = self.fit_text_width(promo, avail, 0.76);
         batch.text_scaled(
             a,
@@ -4390,7 +4390,7 @@ impl Game<'_> {
             ("Language", Page::Language, ACCENT_SILVER),
             ("Resource Packs", Page::Packs, ACCENT_AMBER),
             ("Mods", Page::Mods, ACCENT_VIOLET),
-            ("Horizon / ShulkDS", Page::Horizon, ACCENT_GREEN),
+            ("CavernDS", Page::Horizon, ACCENT_GREEN),
             ("Extras", Page::Extras, ACCENT_BLUE),
         ];
         for (i, &(lbl, page, accent)) in pages.iter().enumerate() {

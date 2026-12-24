@@ -1,6 +1,6 @@
 //! Client for the optional ShulkDS short invite code Cloudflare Worker (`packaging/short-codes/`).
 //! Maps random 6-char codes (`K7Q-M4X`) or optional custom codes (`CRAFT`) to full peer-to-peer
-//! `horizon-friends` invite codes. When no service URL is configured, ShulkDS falls back cleanly
+//! `horizon-friends` invite codes. When no service URL is configured, CavernDS falls back cleanly
 //! to the standard long invite code.
 
 use std::time::Duration;
@@ -68,7 +68,7 @@ pub fn is_short_code(raw: &str) -> bool {
 
 fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
-        .user_agent("ShulkDS/1.0")
+        .user_agent("CavernDS/1.0")
         .timeout_connect(TIMEOUT)
         .timeout_read(TIMEOUT)
         .timeout_write(TIMEOUT)

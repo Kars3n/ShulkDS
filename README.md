@@ -1,75 +1,74 @@
 <p align="center">
-  <a href="https://github.com/NaiSenshin/ShulkDS/releases/latest"><img src="packaging/badges/release.svg" alt="ShulkDS latest release"></a>
-  <a href="https://github.com/NaiSenshin/ShulkDS/releases"><img src="packaging/badges/downloads.svg" alt="Downloads"></a>
+  <img src="crates/horizon-client-render/assets/cavernds/title.png" width="480" alt="CavernDS — Dual Screen Edition">
+</p>
+
+<p align="center">
+  <a href="https://github.com/Kars3n/ShulkDS/releases"><img src="packaging/badges/release.svg" alt="CavernDS releases"></a>
+  <a href="https://github.com/Kars3n/ShulkDS/releases"><img src="packaging/badges/downloads.svg" alt="CavernDS downloads"></a>
   <img src="https://img.shields.io/badge/Minecraft-Java%2026.4-5D9C3F" alt="Minecraft Java 26.4">
   <img src="https://img.shields.io/badge/Rust-stable-B7410E?logo=rust&logoColor=white" alt="Rust">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-LGPL--3.0%20%2F%20MIT-3B2F7E" alt="LGPL-3.0 / MIT license"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-LGPL--3.0%20%2F%20MIT-287771" alt="LGPL-3.0 / MIT license"></a>
+</p>
+
+# CavernDS
+
+**CavernDS** is the dual-screen Android edition of Cavern for the **AYN Thor** and **Retroid Pocket Duo**. It runs the Java Edition 26.4 client in Rust. Play on the upper screen while keeping a map, inventory or settings on the lower touchscreen.
+
+[Kars3n](https://github.com/Kars3n) maintains this independent fork of [ShulkDS 1.1.1](https://github.com/NaiSenshin/ShulkDS/tree/edc2d605698a4b2efbf741ce6f9735b1ab1a18f9) by NaiSenshin and contributors. CavernDS keeps ShulkDS's controls, layouts and dual-screen behavior. **Cavern-iOS** is the separate single-screen edition for iPhone and iPad.
+
+> **Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.** Bring a Microsoft account that owns Minecraft: Java Edition. The app downloads game files on your device. The APK contains no Minecraft jars or prepared game data.
+
+<p align="center">
+  <img src="packaging/screenshots/dual_screen.png" alt="Original ShulkDS dual-screen layout on Retroid Pocket Duo" width="600">
 </p>
 
 <p align="center">
-  <a href="https://shulk.sensh.in/discord"><img src="packaging/badges/discord_button.svg" height="36" alt="Join ShulkDS Discord"></a>
+  <img src="packaging/screenshots/gameplay_map.png" alt="Original ShulkDS gameplay and live minimap" width="290">
   &nbsp;&nbsp;
-  <a href="https://ko-fi.com/itssenshin"><img src="https://ko-fi.com/img/githubbutton_sm.svg" height="36" alt="Support me on Ko-fi"></a>
+  <img src="packaging/screenshots/options_quality.png" alt="Original ShulkDS split-screen options and live preview" width="290">
 </p>
 
-# ShulkDS
-
-ShulkDS is a dual-screen Android fork of [Horizon](https://github.com/horizon-rust/horizon) and [Starling](https://github.com/starling-client/starling), a Rust rewrite of *Minecraft: Java Edition 26.4*. It is built for dual-screen Android handhelds like the **Retroid Pocket Duo** and (somewhat) **AYN Thor**, inspired by the 3DS and Wii U editions of Minecraft.
-
-> **Disclaimer:** Not an official Minecraft product, and not approved by or associated with Mojang or Microsoft. ShulkDS does not include any Minecraft `.jar` files, assets, or game data. On first launch, sign in with a Microsoft account that owns *Minecraft: Java Edition* and the app will download and set up 26.4 on your device.
-
-<p align="center">
-  <img src="packaging/screenshots/dual_screen.png" alt="ShulkDS on Retroid Pocket Duo" width="600">
-</p>
-
-<p align="center">
-  <img src="packaging/screenshots/gameplay_map.png" alt="ShulkDS gameplay and live minimap" width="290">
-  &nbsp;&nbsp;
-  <img src="packaging/screenshots/options_quality.png" alt="ShulkDS split-screen options with live preview" width="290">
-  &nbsp;&nbsp;
-</p>
+*These reference screenshots from ShulkDS show the original two-screen layout. CavernDS uses its own launcher icon, title and loading screen.*
 
 ## Highlights
 
-- **Dual-screen gameplay:** Clean 3D view on the top screen while your map, inventory, and settings stay open on the bottom touchscreen.
-- **Bottom screen dashboard:** Framed live minimap with clock, compass, coordinates, live biome detection, dimension icons, and FPS alongside a touch inventory and quick options.
-- **Split-screen settings with previews:** Live comparison previews on the top screen while browsing themed settings tabs in light or dark mode below.
-- **Clamshell sleep mode:** Automatically pauses, saves, and drops to 0 Hz when closing the lid on dual-screen devices, with Pause, Instant Resume, and Off options.
-- **Console Edition & Classic menus:** Use controller-friendly Legacy4J layouts across inventory, crafting, statistics, advancements, and world options with a virtual mouse cursor.
-- **Fast crafting & smart sorting:** Hold to craft or trade rapidly, with craftable recipes and affordable villager trades sorted to the far left.
-- **Customizable hotbar & handheld scaling:** Place the hotbar at the bottom, top of the lower screen, or classic top screen, with clean scaling on Retroid Pocket Duo and AYN Thor.
-- **Automatic in-game updates:** Checks GitHub Releases for new ShulkDS versions and installs updates directly on your handheld.
-- **Optional Distant Horizons & upscaling:** Built-in LOD distant terrain (off by default in Options > Mods) alongside FSR upscaling and 2x frame generation.
-
-## Known Issues & Planned Features
-
-Known issues and planned features have moved to the [ShulkDS Discord](https://shulk.sensh.in/discord).
+- **Dual-screen gameplay** keeps the upper display clear while you manage items and settings below.
+- **The lower dashboard** shows the live minimap, compass, time, coordinates, biome and frame rate.
+- **Settings previews** let you compare graphics options on the top screen as you make changes below.
+- **Clamshell sleep** supports pause, instant resume or staying active with the lid closed.
+- **Console and classic menus** support gamepads and the virtual cursor. Hold to craft or trade repeatedly.
+- **Hotbar placement** lets you choose the bottom or top of the lower display, or the classic position on the upper display.
+- **Optional graphics features** include Distant Horizons, FSR upscaling and frame generation.
+- **In-game updates** look for matching CavernDS APKs in [the fork's releases](https://github.com/Kars3n/ShulkDS/releases).
 
 ## Install
 
-1. Download the **arm64-v8a APK** from [Releases](https://github.com/NaiSenshin/ShulkDS/releases/latest).
-   - Updating from `v1.x`: back up your worlds before opening them in 26.4. Install the new APK over your current install or accept the in-game update prompt. Leave ShulkDS open while it prepares the 26.4 files.
-   - Updating from an older `0.8.0` test build: uninstall `0.8.0` first. Your worlds and settings in `/sdcard/ShulkDS` will stay intact.
-2. Open ShulkDS, allow storage access if prompted, and sign in with a Microsoft account that owns *Minecraft: Java Edition* so it can download your game files.
+This branch is a development build. Use the source instructions below until a signed CavernDS release is available.
 
-## Build from Source
+1. Back up your worlds before opening them in 26.4. Install the ARM64 APK for the AYN Thor.
+2. Open CavernDS. If you allow shared storage, the app uses `/sdcard/CavernDS`. Its Android package is `dev.kars3n.cavernds`. You can keep ShulkDS installed. To try an existing save, copy a backup into the CavernDS saves folder.
+3. Sign in with Microsoft and leave the app open while it prepares the game files. The inherited sign-in registration identifies itself as Starling. Only use a code you requested in the app.
 
-Requires Rust 1.90+ with the `aarch64-linux-android` target, [`cargo-ndk`](https://github.com/bbqsrc/cargo-ndk), Android SDK 36, Build-Tools 36.0.0, NDK 28.2.13676358, JDK 25, and Python 3.10+.
+## Build from source
+
+Use Rust 1.90 or later with the `aarch64-linux-android` target, [cargo-ndk](https://github.com/bbqsrc/cargo-ndk), Android SDK 36, Build Tools 36.0.0, NDK 28.2.13676358, JDK 25 and Python 3.10 or later.
 
 ```sh
-git clone https://github.com/NaiSenshin/ShulkDS.git
-cd ShulkDS
+git clone --branch codex/cavernds https://github.com/Kars3n/ShulkDS.git CavernDS
+cd CavernDS
 python3 packaging/android/build_apk.py --profile fast
 ```
 
-The built APK outputs to `target/android/shulkds-<version>-arm64-v8a.apk`. No Minecraft `.jar` files, assets, or prepared resources are committed or packaged.
+The build writes `target/android/cavernds-1.1.1-arm64-v8a.apk`. Local builds use a debug key by default. Android requires the same signing identity for in-place updates.
 
-## License & Attribution
+## Services and support
 
-Built on the MIT releases of [Horizon](https://github.com/horizon-rust/horizon) by Ludovic Marie and contributors and [Starling](https://github.com/starling-client/starling) by JuanLuci and Vasysik. The [Horizon 26.4 update](https://github.com/horizon-rust/horizon/commit/fdbb47cf967baeb810516332a19c79716f27cc39) is licensed under LGPL-3.0-or-later. ShulkDS also includes LGPL-3.0 code and UI assets from **Distant Horizons**, **Legacy4J**, and **Controlify**.
+Contact [Kars3n](https://github.com/Kars3n) about this fork. ShulkDS's community server, short invite service and hosting referral still belong to the original project. The Starling account registration and native build service are external dependencies. Native mod builds replace the game library, so CavernDS accepts only builds marked for its own application ID and version. Standard Starling or ShulkDS libraries are incompatible. Before distributing builds, confirm permission to use those services or provide your own registrations. No endorsement by the upstream projects is claimed.
 
-The combined project is distributed under **LGPL-3.0**. See [LICENSE](LICENSE), [LGPL-3.0](licenses/LGPL-3.0.txt), [GPL-3.0](licenses/GPL-3.0.txt), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full credits and license texts.
+## License and attribution
 
-## Community & Support
+On December 23, 2026, Kars3n adapted the [ShulkDS 26.4 branch](https://github.com/Kars3n/ShulkDS/commit/026755d7e81d62a3321dd462f9aa99a8406df480) for CavernDS. Changes cover the branding, app and storage identity, update source and credits. This fork retains the original authors' work and license notices.
 
-Join the [ShulkDS Discord](https://shulk.sensh.in/discord) for updates, handheld tips, and bug reports. If you enjoy ShulkDS on your handheld and want to support ongoing dual-screen updates and fixes, you can also buy me a coffee on [Ko-fi](https://ko-fi.com/itssenshin). ShulkDS will always stay free and open-source.
+The original ShulkDS, [Horizon](https://github.com/horizon-rust/horizon) and [Starling](https://github.com/starling-client/starling) MIT code remains under MIT. The [Horizon 26.4 update](https://github.com/horizon-rust/horizon/commit/fdbb47cf967baeb810516332a19c79716f27cc39) is LGPL-3.0-or-later. The combined distribution is **LGPL-3.0** and includes contributions from Distant Horizons, Legacy4J and Controlify.
+
+See the [license notice](LICENSE), [LGPL v3](licenses/LGPL-3.0.txt), [GPL v3](licenses/GPL-3.0.txt) and [third-party notices](THIRD_PARTY_NOTICES.md). When distributing a build, provide the matching source, license texts and any required build and relinking information. These licenses do not convey rights to Minecraft or third-party branding.

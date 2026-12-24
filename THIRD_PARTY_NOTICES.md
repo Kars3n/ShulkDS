@@ -1,5 +1,21 @@
 # Third-party notices
 
+## CavernDS
+
+Kars3n maintains this independent fork of [ShulkDS](https://github.com/NaiSenshin/ShulkDS)
+by NaiSenshin and contributors. On 2026-12-23, the Android project adopted
+the Cavern name, launcher artwork, title and loading graphics, app ID,
+storage folder, release naming and update location. CavernDS leaves
+other clients' folders in place. The original dual-screen implementation,
+controller layouts and settings remain credited to ShulkDS.
+
+The ShulkDS server, referral, short-code service and upstream screenshots
+are identified by their original names. The sign-in registration and
+native build service remain Starling's. No upstream endorsement is implied.
+The [source for this fork](https://github.com/Kars3n/ShulkDS/tree/codex/cavernds)
+includes the build scripts and license texts. See [LICENSE](LICENSE) for
+the combined distribution terms.
+
 ## Horizon Minecraft 26.4 update
 
 The Minecraft 26.4 changes adapt [Horizon commit fdbb47cf](https://github.com/horizon-rust/horizon/commit/fdbb47cf967baeb810516332a19c79716f27cc39)

@@ -291,7 +291,7 @@ fn layout(
         let subtext = if themed && view.short_code.is_some() {
             tr(
                 "horizon.friends.short_classic_note",
-                "Short codes work on ShulkDS only. Use Copy Classic for Starling or Horizon players.",
+                "Short codes use the ShulkDS service. Use Copy Classic for Starling or Horizon.",
             )
         } else {
             hint()

@@ -597,7 +597,7 @@ fn wordmark(atlas: &HudAtlas, batch: &mut HudBatch) {
     let small = (size * 0.25).clamp(MICRO, 18.0);
     let block = size * 1.45 + small * 0.6 + small * 1.5;
     let top = (ui.h - block) / 2.0;
-    ui.text_centered(Face::Semibold, size, ui.w / 2.0, top, BOOT_TEXT, "Horizon/ShulkDS");
+    ui.text_centered(Face::Semibold, size, ui.w / 2.0, top, BOOT_TEXT, "CavernDS");
     ui.text_centered(
         Face::Mono,
         small,

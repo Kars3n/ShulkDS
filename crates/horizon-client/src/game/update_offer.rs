@@ -1,6 +1,6 @@
-//! Android: the prompt when GitHub has a newer ShulkDS release than this one (`starling_releases`).
+//! Android: the prompt when GitHub has a newer CavernDS release than this one (`starling_releases`).
 //! Update downloads its APK and hands it to Android's installer, which asks the player (and, the
-//! first time, to allow installing from ShulkDS) and offers to open the game again once it is in;
+//! first time, to allow installing from CavernDS) and offers to open the game again once it is in;
 //! Tomorrow asks again in a day; No, at the next start.
 //!
 //! Only a release asks: a debug build is signed with another key (`STARLING_UPDATE_TEST=<version>`
@@ -180,7 +180,7 @@ fn latest(url: &str, current: &str, token: Option<&str>) -> Result<serde_json::V
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(15))
         .build();
-    let ua = format!("ShulkDS/{current}");
+    let ua = format!("CavernDS/{current}");
     let text = get_response(&agent, url, &ua, token, Some("application/vnd.github+json"))?
         .into_string()
         .map_err(|e| e.to_string())?;
@@ -197,7 +197,7 @@ fn fetch_sums_sha256(
         .redirects(if token.is_some() { 0 } else { 5 })
         .timeout(Duration::from_secs(15))
         .build();
-    let ua = format!("ShulkDS/{current}");
+    let ua = format!("CavernDS/{current}");
     let accept = if token.is_some() && sums_url.starts_with("https://api.github.com/") {
         Some("application/octet-stream")
     } else {
@@ -280,7 +280,7 @@ fn download(
         .timeout_connect(Duration::from_secs(15))
         .timeout_read(Duration::from_secs(30))
         .build();
-    let ua = format!("ShulkDS/{}", release.version);
+    let ua = format!("CavernDS/{}", release.version);
     let accept = use_api_asset.then_some("application/octet-stream");
     let response = get_response(&agent, fetch_url, &ua, token, accept)?;
     let total = response
@@ -334,9 +334,9 @@ fn spawn_check_thread(
         .spawn(move || {
             let result = check(&current, &cfg);
             if let Ok(Some(ref r)) = result {
-                log::info!("Horizon: ShulkDS {} is out (this is {current})", r.version);
+                log::info!("Horizon: CavernDS {} is out (this is {current})", r.version);
             } else if let Err(ref e) = result {
-                log::info!("Horizon: could not look for a newer ShulkDS: {e}");
+                log::info!("Horizon: could not look for a newer CavernDS: {e}");
             }
             shared
                 .lock()
@@ -479,14 +479,14 @@ impl Game<'_> {
         ) = match stage {
             Stage::Checking => (
                 "Checking for Updates".into(),
-                "Contacting GitHub for the latest ShulkDS release...".into(),
+                "Contacting GitHub for the latest CavernDS release...".into(),
                 None,
                 vec!["Cancel"],
             ),
             Stage::Ask => (
-                format!("ShulkDS {version} is out"),
+                format!("CavernDS {version} is out"),
                 format!(
-                    "Update now? ShulkDS downloads it ({} MB) and Android installs it over this \
+                    "Update now? CavernDS downloads it ({} MB) and Android installs it over this \
                      build. Your worlds and settings stay.",
                     mb(size_bytes)
                 ),
@@ -500,22 +500,22 @@ impl Game<'_> {
                     0.0
                 };
                 (
-                    format!("Downloading ShulkDS {version}"),
+                    format!("Downloading CavernDS {version}"),
                     format!("{} of {} MB", mb(done), mb(total)),
                     Some(frac),
                     vec!["Cancel"],
                 )
             }
             Stage::Installing => (
-                format!("Install ShulkDS {version}"),
+                format!("Install CavernDS {version}"),
                 "Android asks to install the update (the first time, allow unknown installs for \
-                 ShulkDS). Once finished, open ShulkDS again."
+                 CavernDS). Once finished, open CavernDS again."
                     .into(),
                 None,
                 vec!["Install", "Later"],
             ),
             Stage::UpToDate(ver) => (
-                "ShulkDS is Up to Date".into(),
+                "CavernDS is Up to Date".into(),
                 format!("You are already running the latest release (v{ver})."),
                 None,
                 vec!["Close"],
@@ -691,7 +691,7 @@ impl Game<'_> {
         let title = if view.version.is_empty() {
             view.stage_title.clone()
         } else {
-            format!("ShulkDS v{} Available", view.version)
+            format!("CavernDS v{} Available", view.version)
         };
         let buttons = view.buttons;
 
@@ -962,16 +962,16 @@ mod tests {
     #[test]
     fn apply_dev_override_text_updates_repo_token_and_prefix() {
         let mut cfg = DevOverride {
-            repositories: vec!["NaiSenshin/ShulkDS-Dev".to_owned()],
+            repositories: vec!["example/CavernDS-Dev".to_owned()],
             token: None,
-            asset_prefix: "shulkds-dev".to_owned(),
+            asset_prefix: "cavernds-dev".to_owned(),
         };
         apply_dev_override_text(
             &mut cfg,
-            "# dev token\ntoken = ghp_example123\nrepo = NaiSenshin/ShulkDS-Dev\nasset_prefix = shulkds-dev\n",
+            "# dev token\ntoken = ghp_example123\nrepo = example/CavernDS-Dev\nasset_prefix = cavernds-dev\n",
         );
-        assert_eq!(cfg.repositories, ["NaiSenshin/ShulkDS-Dev"]);
+        assert_eq!(cfg.repositories, ["example/CavernDS-Dev"]);
         assert_eq!(cfg.token.as_deref(), Some("ghp_example123"));
-        assert_eq!(cfg.asset_prefix, "shulkds-dev");
+        assert_eq!(cfg.asset_prefix, "cavernds-dev");
     }
 }

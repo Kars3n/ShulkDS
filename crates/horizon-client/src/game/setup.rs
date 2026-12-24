@@ -20,7 +20,7 @@ use winit::event::{Touch, TouchPhase};
 /// What the screen offers now.
 #[derive(Clone, Debug, PartialEq)]
 enum Step {
-    /// Before anything: the Starling folder the title screen offers too (files_offer.rs), so the
+    /// Before anything: the CavernDS folder the title screen offers too (files_offer.rs), so the
     /// game's files are where a player can reach them, and a bug report's log with them.
     #[cfg(target_os = "android")]
     Folder(super::files_offer::Stage),
@@ -55,7 +55,7 @@ enum Step {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Action {
-    /// The Starling folder: Android's setting that allows it, or, allowed, the restart that moves
+    /// The CavernDS folder: Android's setting that allows it, or, allowed, the restart that moves
     /// the files.
     #[cfg(target_os = "android")]
     Folder,
@@ -89,10 +89,10 @@ enum Action {
 pub(super) struct Setup {
     /// The saved sign-in renewed, once.
     resumed: bool,
-    /// The Starling folder's setting opened, waiting for the player to come back from it.
+    /// The CavernDS folder's setting opened, waiting for the player to come back from it.
     #[cfg(target_os = "android")]
     folder_asked: bool,
-    /// The Starling folder put off for this start (Later).
+    /// The CavernDS folder put off for this start (Later).
     #[cfg(target_os = "android")]
     folder_later: bool,
     /// Whether Horizon Android is installed, asked of Android once.
@@ -199,7 +199,7 @@ fn account_step(setup: &Setup, state: State) -> Step {
     }
 }
 
-/// The Starling folder's offer where it stands, while the game folder is still the app's own
+/// The CavernDS folder's offer where it stands, while the game folder is still the app's own
 /// files and the player has not turned it down.
 #[cfg(target_os = "android")]
 fn folder_offer(setup: &Setup) -> Option<super::files_offer::Stage> {
@@ -258,7 +258,7 @@ fn texts(step: &Step) -> (&'static str, String, Option<String>) {
         #[cfg(target_os = "android")]
         Step::Horizon(false) => (
             "Coming from Horizon Android?",
-            "Horizon Android is part of Starling now: bring your worlds and resource packs over. \
+            "Copy your worlds and resource packs into CavernDS. \
              Close Horizon Android first, then, in the folder that opens, tap Use this folder and \
              Allow."
                 .into(),
@@ -273,11 +273,11 @@ fn texts(step: &Step) -> (&'static str, String, Option<String>) {
             None,
         ),
         Step::Start => (
-            "Set up ShulkDS",
+            "Set up CavernDS",
             "Sign in with your Microsoft account to download the original Minecraft files from Mojang and prepare them on this device (about 1.5 GB).".into(),
             None,
         ),
-        Step::Talking(message) => ("Set up ShulkDS", message.clone(), None),
+        Step::Talking(message) => ("Set up CavernDS", message.clone(), None),
         Step::Code { link, .. } => (
             "Sign in with Microsoft",
             format!("On {link}, enter this code:"),
@@ -304,11 +304,11 @@ fn texts(step: &Step) -> (&'static str, String, Option<String>) {
         Step::Unpacking => ("Preparing the game", "Unpacking Java.".into(), None),
         Step::Preparing(line) => (
             "Preparing the game",
-            "This takes a few minutes. Keep ShulkDS open.".into(),
+            "This takes a few minutes. Keep CavernDS open.".into(),
             Some(line.clone()),
         ),
         Step::Done => (
-            "Starting ShulkDS",
+            "Starting CavernDS",
             "The game files are ready.".into(),
             None,
         ),

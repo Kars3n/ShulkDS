@@ -350,7 +350,7 @@ pub fn app_version() -> Option<(String, bool)> {
     .filter(|(name, _)| !name.is_empty())
 }
 
-/// This APK's Android applicationId (e.g. `dev.shulkds.client` or `dev.shulkds.client.dev`).
+/// This APK's Android applicationId (e.g. `dev.kars3n.cavernds` or `dev.kars3n.cavernds.dev`).
 pub fn package_id() -> Option<String> {
     with_activity(|env, activity| {
         let id = env
@@ -429,21 +429,7 @@ fn game_folder(private: &Path, notes: &mut Vec<String>) -> PathBuf {
     let Some(shared) = SHARED_FOLDER.get() else {
         return private.to_path_buf();
     };
-    let earlier = shared.with_file_name("Horizon");
-    if !shared.exists() && earlier.join("options.txt").exists() {
-        match std::fs::rename(&earlier, shared) {
-            Ok(()) => notes.push(format!(
-                "Horizon: renamed {} to {}",
-                earlier.display(),
-                shared.display()
-            )),
-            Err(e) => notes.push(format!(
-                "Horizon: could not rename {} to {}: {e}",
-                earlier.display(),
-                shared.display()
-            )),
-        }
-    }
+    // CavernDS can coexist with Horizon and ShulkDS. Only migrate our own private files.
     let probe = shared.join(".horizon-probe");
     if let Err(e) = std::fs::create_dir_all(shared).and_then(|()| std::fs::write(&probe, b"")) {
         notes.push(format!("Horizon: cannot use {}: {e}", shared.display()));

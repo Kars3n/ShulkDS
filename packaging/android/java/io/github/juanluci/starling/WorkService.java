@@ -59,7 +59,7 @@ public final class WorkService extends Service {
 
     private static String line() {
         synchronized (REASONS) {
-            String last = "ShulkDS is working";
+            String last = "CavernDS is working";
             for (String line : REASONS.values()) {
                 last = line;
             }
@@ -75,7 +75,7 @@ public final class WorkService extends Service {
                     (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (manager != null) {
                 manager.createNotificationChannel(new NotificationChannel(
-                        CHANNEL, "ShulkDS at work", NotificationManager.IMPORTANCE_LOW));
+                        CHANNEL, "CavernDS at work", NotificationManager.IMPORTANCE_LOW));
             }
             builder = new Notification.Builder(this, CHANNEL);
         } else {
@@ -83,7 +83,7 @@ public final class WorkService extends Service {
         }
         Notification notification = builder
                 .setSmallIcon(getApplicationInfo().icon)
-                .setContentTitle("ShulkDS")
+                .setContentTitle("CavernDS")
                 .setContentText(line())
                 .setOngoing(true)
                 .build();

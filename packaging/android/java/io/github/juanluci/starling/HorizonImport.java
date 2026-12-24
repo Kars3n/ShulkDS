@@ -22,13 +22,13 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 /**
- * Horizon Android's worlds and resource packs brought into Starling, the two ports being one now.
+ * Horizon Android's worlds and resource packs brought into CavernDS.
  * Horizon Android shows its files to the system as a documents provider (its
  * HorizonDocumentsProvider: a root "horizon" holding each profile's "p0/worlds", "p0/packs"...),
- * so the system's folder picker, opened on it, gives Starling read access to what the player
+ * so the system's folder picker, opened on it, gives CavernDS read access to what the player
  * picks: the whole folder, its Worlds or Resource Packs, or one world or pack. Each world goes
  * into the game's import inbox as a zip of its folder, each pack as it is (zipped when it is a
- * folder); the game installs them as it does a file opened with Starling
+ * folder); the game installs them as it does a file opened with CavernDS
  * (crates/horizon-client/src/import.rs), a world under a name of its own beside the others.
  */
 final class HorizonImport {

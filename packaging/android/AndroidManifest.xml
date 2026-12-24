@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- build_apk.py fills in @APPLICATION_ID@ and @LABEL@; aapt2 sets the SDK and version numbers.
      LauncherActivity (java/), in a process of its own, takes files opened with or shared to
-     Starling and restarts the game when it asks; StarlingActivity is NativeActivity plus the
-     system bars, the keyboard height, the file manager, picker, clipboard and the Starling
+     CavernDS and restarts the game when it asks; StarlingActivity is NativeActivity plus the
+     system bars, the keyboard height, the file manager, picker, clipboard and the CavernDS
      folder's setting, the mouse's capture, the controllers' motors, and the process ending with
      the activity. The libraries are extracted at
      install: the Java launchers that prepare the game files on the phone run from there. -->
@@ -11,7 +11,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- The active network's DNS servers, for servers named by an SRV record. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- The Starling folder in shared storage (Android 11 and up; before, the two below). -->
+    <!-- The CavernDS folder in shared storage (Android 11 and up; before, the two below). -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
@@ -30,9 +30,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400003" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-    <!-- Horizon Android, now part of Starling: the setup offers to bring its worlds and packs
-         over when it is installed (HorizonImport), which Android 11 and up only tell an app that
-         names it here. -->
+    <!-- On Android 11 and later, declare Horizon Android so setup can detect it and
+         offer to import worlds and packs (HorizonImport). -->
     <queries>
         <package android:name="dev.horizon.android" />
     </queries>
@@ -55,7 +54,7 @@
             android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <!-- Packs, worlds, shader packs, mods and prepared resources as .zip, opened with
-                 or shared to Starling. -->
+                 or shared to CavernDS. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

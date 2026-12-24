@@ -23,7 +23,7 @@ import java.io.OutputStream;
 
 /**
  * What runs before the game (StarlingActivity) when it is handed something, in a process and a
- * task of its own: a file opened with Starling or shared to it (a resource pack, a world, a mod,
+ * task of its own: a file opened with CavernDS or shared to it (a resource pack, a world, a mod,
  * the prepared resources) is copied into the game's import inbox, which the game installs from
  * (crates/horizon-client/src/import.rs); and a restart the game asked for starts it again once
  * its old process has ended.
@@ -62,7 +62,7 @@ public final class LauncherActivity extends Activity {
         } else if (file != null) {
             final AlertDialog copying =
                     new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                            .setMessage("Handing the file to ShulkDS...")
+                            .setMessage("Handing the file to CavernDS...")
                             .setCancelable(false)
                             .show();
             receive(this, file, new Runnable() {
