@@ -2,9 +2,9 @@
 use crate::{
     Error, Result,
     buf::{
-        Bool, Byte, BytesN, ChunkPos, Codec, Double, Float, Ident, Int, List, Long, LpVec3, Nbt,
-        Opt, OptVarInt, Pos, Reader, SectionPos, Short, Str, StrN, UByte, Uuid, VarInt, VarLong,
-        VarVec3i, Vec3d, Writer,
+        Bool, Byte, BytesN, ChunkPos, Codec, Double, Float, Ident, Int, List, ListN, Long, LpVec3,
+        Nbt, Opt, OptVarInt, Pos, Reader, SectionPos, Short, Str, StrN, UByte, Uuid, VarInt,
+        VarLong, VarVec3i, Vec3d, Writer,
     },
     chunk::{ChunkData, LightData},
     entity_data::{EntityData, Particle, Value},
@@ -1977,7 +1977,102 @@ packet!(ChangeDifficultyRequest { difficulty: i32 => VarInt });
 packet!(LockDifficulty { locked: bool => Bool });
 // ServerboundPlayerAbilitiesPacket: only whether the player flies (2).
 packet!(PlayerAbilitiesRequest { flags: i8 => Byte });
-packet!(SetGameRule { entries: Vec<GameRuleEntry> => List<GameRuleEntry> });
+/// Maximum entries in a serverbound `SetGameRule` packet: `ByteBufCodecs.list(256)` in 26.4.1.
+pub const MAX_SET_GAME_RULE_ENTRIES: usize = 256;
+/// The `minecraft:game_rule` registry in id order (registries.json of 26.4.1): 26.4.1's
+/// `ServerboundSetGameRulePacket.Entry` names a rule by `ByteBufCodecs.holderRegistry`, a VarInt id.
+pub const GAME_RULES: [&str; 59] = [
+    "minecraft:advance_time",
+    "minecraft:advance_weather",
+    "minecraft:allow_entering_nether_using_portals",
+    "minecraft:block_drops",
+    "minecraft:block_explosion_drop_decay",
+    "minecraft:command_blocks_work",
+    "minecraft:command_block_output",
+    "minecraft:drowning_damage",
+    "minecraft:elytra_movement_check",
+    "minecraft:ender_pearls_vanish_on_death",
+    "minecraft:entity_drops",
+    "minecraft:fall_damage",
+    "minecraft:fire_damage",
+    "minecraft:fire_spread_radius_around_player",
+    "minecraft:forgive_dead_players",
+    "minecraft:freeze_damage",
+    "minecraft:global_sound_events",
+    "minecraft:immediate_respawn",
+    "minecraft:keep_inventory",
+    "minecraft:lava_source_conversion",
+    "minecraft:limited_crafting",
+    "minecraft:locator_bar",
+    "minecraft:log_admin_commands",
+    "minecraft:max_block_modifications",
+    "minecraft:max_command_forks",
+    "minecraft:max_command_sequence_length",
+    "minecraft:max_entity_cramming",
+    "minecraft:max_minecart_speed",
+    "minecraft:max_snow_accumulation_height",
+    "minecraft:mob_drops",
+    "minecraft:mob_explosion_drop_decay",
+    "minecraft:mob_griefing",
+    "minecraft:natural_health_regeneration",
+    "minecraft:player_movement_check",
+    "minecraft:players_nether_portal_creative_delay",
+    "minecraft:players_nether_portal_default_delay",
+    "minecraft:players_sleeping_percentage",
+    "minecraft:projectiles_can_break_blocks",
+    "minecraft:pvp",
+    "minecraft:raids",
+    "minecraft:random_tick_speed",
+    "minecraft:reduced_debug_info",
+    "minecraft:respawn_radius",
+    "minecraft:send_command_feedback",
+    "minecraft:show_advancement_messages",
+    "minecraft:show_death_messages",
+    "minecraft:spawner_blocks_work",
+    "minecraft:spawn_mobs",
+    "minecraft:spawn_monsters",
+    "minecraft:spawn_patrols",
+    "minecraft:spawn_phantoms",
+    "minecraft:spawn_wandering_traders",
+    "minecraft:spawn_wardens",
+    "minecraft:spectators_generate_chunks",
+    "minecraft:spread_vines",
+    "minecraft:tnt_explodes",
+    "minecraft:tnt_explosion_drop_decay",
+    "minecraft:universal_anger",
+    "minecraft:water_source_conversion",
+];
+/// A game rule by its registry id. `GAME_RULES` must follow the registry: when vanilla adds a rule, the escape id
+/// (`GAME_RULES.len()`) moves up one. A rule outside the vanilla registry (a mod's) goes as the id one past it
+/// followed by its identifier, which a vanilla server refuses like any id it lacks.
+pub struct GameRuleId;
+impl Codec<String> for GameRuleId {
+    fn read(r: &mut Reader) -> Result<String> {
+        let id = r.varint()?;
+        match usize::try_from(id) {
+            Ok(i) if i < GAME_RULES.len() => Ok(GAME_RULES[i].to_owned()),
+            Ok(i) if i == GAME_RULES.len() => Ident::read(r),
+            _ => Err(Error::new(format!("game rule id {id}"))),
+        }
+    }
+    fn write(v: &String, w: &mut Writer) {
+        let name = if v.contains(':') {
+            v.clone()
+        } else {
+            format!("minecraft:{v}")
+        };
+        match GAME_RULES.iter().position(|&n| n == name) {
+            Some(i) => w.varint(i as i32),
+            None => {
+                w.varint(GAME_RULES.len() as i32);
+                Ident::write(&name, w);
+            }
+        }
+    }
+}
+// ServerboundSetGameRulePacket.Entry: the rule's registry id, then its value (at most 64 characters).
+packet!(SetGameRuleEntry { name: String => GameRuleId, value: String => StrN<64> });
+packet!(SetGameRule { entries: Vec<SetGameRuleEntry> => ListN<SetGameRuleEntry, MAX_SET_GAME_RULE_ENTRIES> });
 packet!(ChunkBatchReceived { chunks_per_tick: f32 => Float });
 packet!(
     /// ServerboundClientCommandPacket.Action: 0 respawn, 1 request stats, 2 request game rules.
@@ -2466,8 +2561,9 @@ mod tests {
 
     #[test]
     fn world_options_packets_match_vanilla_stream_codecs() {
-        // mcsrc.dev 26.3: difficulty is a VarInt, locking is a Boolean,
-        // rule entries are ResourceKey identifiers followed by UTF-8 values.
+        // 26.4.1: difficulty is a VarInt, locking is a Boolean. A clientbound rule entry is a ResourceKey
+        // identifier and a value; a serverbound one is the rule's `minecraft:game_rule` registry id (keep_inventory
+        // is 18 in the 26.4.1 registries report) and a value of at most 64 characters.
         let difficulty = Serverbound::ChangeDifficulty(ChangeDifficultyRequest { difficulty: 3 });
         assert_eq!(&difficulty.encode()[1..], &[3]);
         round_trip(difficulty, Serverbound::encode, Serverbound::decode);
@@ -2479,13 +2575,34 @@ mod tests {
             name: "minecraft:keep_inventory".into(),
             value: "true".into(),
         };
+        let set_payload = b"\x01\x12\x04true";
         let set = Serverbound::SetGameRule(SetGameRule {
-            entries: vec![entry.clone()],
+            entries: vec![SetGameRuleEntry {
+                name: entry.name.clone(),
+                value: entry.value.clone(),
+            }],
         });
-        assert_eq!(&set.encode()[1..], payload);
+        assert_eq!(&set.encode()[1..], set_payload);
         assert_eq!(
-            Serverbound::decode(crate::ids::play::serverbound::SET_GAME_RULE, payload).unwrap(),
+            Serverbound::decode(crate::ids::play::serverbound::SET_GAME_RULE, set_payload).unwrap(),
             set
+        );
+        // A rule outside the vanilla registry follows the id one past it with its identifier.
+        let modded = Serverbound::SetGameRule(SetGameRule {
+            entries: vec![SetGameRuleEntry {
+                name: "mymod:rule".into(),
+                value: "1".into(),
+            }],
+        });
+        assert_eq!(&modded.encode()[1..], b"\x01\x3b\x0amymod:rule\x011");
+        round_trip(modded, Serverbound::encode, Serverbound::decode);
+        // An id past the escape is no rule.
+        assert!(
+            Serverbound::decode(
+                crate::ids::play::serverbound::SET_GAME_RULE,
+                b"\x01\x3c\x04true"
+            )
+            .is_err()
         );
         let values = Clientbound::GameRuleValues(GameRuleValues {
             entries: vec![entry],
@@ -2498,9 +2615,55 @@ mod tests {
         assert!(
             Serverbound::decode(
                 crate::ids::play::serverbound::SET_GAME_RULE,
-                &payload[..payload.len() - 1]
+                &set_payload[..set_payload.len() - 1]
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn game_rule_count_and_value_limits_match_vanilla() {
+        use crate::ids::play::serverbound::SET_GAME_RULE;
+        let encoded = |count, value: &str| {
+            let packet = Serverbound::SetGameRule(SetGameRule {
+                entries: vec![
+                    SetGameRuleEntry {
+                        name: "keep_inventory".into(),
+                        value: value.into(),
+                    };
+                    count
+                ],
+            });
+            packet.encode()[1..].to_vec()
+        };
+        assert!(Serverbound::decode(SET_GAME_RULE, &encoded(256, "true")).is_ok());
+        assert!(Serverbound::decode(SET_GAME_RULE, &encoded(257, "true")).is_err());
+        assert!(Serverbound::decode(SET_GAME_RULE, &encoded(1, &"🪨".repeat(32))).is_ok());
+        assert!(Serverbound::decode(SET_GAME_RULE, &encoded(1, &"🪨".repeat(33))).is_err());
+    }
+
+    /// `GAME_RULES` is the wire id order of the `minecraft:game_rule` registry: a rule vanilla adds or moves
+    /// shifts every id after it and the escape id, so the list is compared with the prepared 26.4.1 report.
+    #[test]
+    #[ignore = "requires a prepared registries.json"]
+    fn game_rules_follow_the_prepared_registry_in_order() {
+        let resources = std::env::var_os("HORIZON_TEST_RESOURCES")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../.local/horizon-client/26.4.1")
+            });
+        let report = crate::registry::Builtin::find(&resources)
+            .unwrap_or_else(|| panic!("no registries.json under {}", resources.display()));
+        let builtin = crate::registry::Builtin::load(&report).unwrap();
+        let rules = builtin.get("minecraft:game_rule").unwrap();
+        for (id, name) in GAME_RULES.iter().enumerate() {
+            assert_eq!(rules.name(id as i32), Some(*name), "game rule id {id}");
+        }
+        assert_eq!(
+            rules.name(GAME_RULES.len() as i32),
+            None,
+            "the registry has more rules than GAME_RULES"
         );
     }
 

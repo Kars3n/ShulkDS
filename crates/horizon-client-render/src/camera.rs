@@ -639,7 +639,11 @@ impl Camera {
         if panoramic {
             return 90.0;
         }
-        let fov = fov_option as f32 * lerp(partial, self.old_fov_modifier, self.fov_modifier);
+        // 26.4.1 caps the field of view at 135 degrees before the death and fluid zoom.
+        let fov = java_min(
+            135.0,
+            fov_option as f32 * lerp(partial, self.old_fov_modifier, self.fov_modifier),
+        );
         modify_fov_based_on_death_or_fluid(partial, fov, effect_scale, dead, fluid)
     }
     /// `Camera.calculateHudFov`.
@@ -994,6 +998,24 @@ mod tests {
         assert_eq!(camera.eye_height, 0.81);
         assert_eq!(camera.fov_modifier, 0.75);
     }
+    #[test]
+    fn camera_caps_fov_before_applying_fluid_or_death_zoom() {
+        let camera = Camera {
+            old_fov_modifier: 1.5,
+            fov_modifier: 1.5,
+            ..Default::default()
+        };
+        let fov =
+            |dead, fluid, panoramic| camera.calculate_fov(0.5, 110, 1.0, dead, fluid, panoramic);
+        assert_eq!(fov(None, CameraFluid::None, false), 135.0);
+        assert_eq!(fov(None, CameraFluid::Water, false), 135.0 * 0.857_142_87);
+        assert_eq!(
+            fov(Some(10), CameraFluid::None, false),
+            modify_fov_based_on_death_or_fluid(0.5, 135.0, 1.0, Some(10), CameraFluid::None)
+        );
+        assert_eq!(fov(None, CameraFluid::None, true), 90.0);
+    }
+
     #[test]
     fn rotation_faces_south_at_zero_yaw() {
         let mut camera = Camera::default();

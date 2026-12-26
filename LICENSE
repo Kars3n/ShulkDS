@@ -11,6 +11,10 @@ changes adapted from Horizon commit fdbb47cf967baeb810516332a19c79716f27cc39
 are licensed under the GNU Lesser General Public License v3.0 or later.
 The original MIT terms below continue to apply to the existing MIT code.
 
+Cavern's Minecraft 26.4.1 update adapts Horizon commits
+c79112827764d3f24d0cad6f8c599ddd94981b5c and fcb71e19c20fc0714145b24b14d0ca72ab4db9aa
+under the GNU Lesser General Public License v3.0 or later.
+
 ShulkDS also incorporates LGPL-3.0 components and assets from Distant Horizons /
 Distant Horizons for Horizon Client, Legacy4J, and Controlify. The combined
 distribution remains under the GNU Lesser General Public License v3.0.

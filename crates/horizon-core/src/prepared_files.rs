@@ -177,10 +177,20 @@ impl PreparedFiles {
     }
 }
 
-/// `root`'s file, opened once per process; `None` when it has no usable one.
+type Opened = Vec<(PathBuf, Option<Arc<PreparedFiles>>)>;
+static OPENED: Mutex<Opened> = Mutex::new(Vec::new());
+
+/// The mobile installer replaced this root. A previous loading attempt
+/// may still have its old file open, or have cached a missing file.
+pub fn invalidate(root: &Path) {
+    OPENED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .retain(|(path, _)| path != root);
+}
+
+/// Open once per installation, or return None when no usable file exists.
 pub fn open(root: &Path) -> Option<Arc<PreparedFiles>> {
-    type Opened = Vec<(PathBuf, Option<Arc<PreparedFiles>>)>;
-    static OPENED: Mutex<Opened> = Mutex::new(Vec::new());
     let mut opened = OPENED.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some((_, files)) = opened.iter().find(|(r, _)| r == root) {
         return files.clone();

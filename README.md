@@ -5,14 +5,14 @@
 <p align="center">
   <a href="https://github.com/Kars3n/ShulkDS/releases"><img src="packaging/badges/release.svg" alt="CavernDS releases"></a>
   <a href="https://github.com/Kars3n/ShulkDS/releases"><img src="packaging/badges/downloads.svg" alt="CavernDS downloads"></a>
-  <img src="https://img.shields.io/badge/Minecraft-Java%2026.4-5D9C3F" alt="Minecraft Java 26.4">
+  <img src="https://img.shields.io/badge/Minecraft-Java%2026.4.1-5D9C3F" alt="Minecraft Java 26.4.1">
   <img src="https://img.shields.io/badge/Rust-stable-B7410E?logo=rust&logoColor=white" alt="Rust">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-LGPL--3.0%20%2F%20MIT-287771" alt="LGPL-3.0 / MIT license"></a>
 </p>
 
 # CavernDS
 
-**CavernDS** is the dual-screen Android edition of Cavern for the **AYN Thor** and **Retroid Pocket Duo**. It runs the Java Edition 26.4 client in Rust. Play on the upper screen while keeping a map, inventory or settings on the lower touchscreen.
+**CavernDS** is the dual-screen Android edition of Cavern for the **AYN Thor** and **Retroid Pocket Duo**. It runs the Java Edition 26.4.1 client in Rust. Play on the upper screen while keeping a map, inventory or settings on the lower touchscreen.
 
 [Kars3n](https://github.com/Kars3n) maintains this independent fork of [ShulkDS 1.1.1](https://github.com/NaiSenshin/ShulkDS/tree/edc2d605698a4b2efbf741ce6f9735b1ab1a18f9) by NaiSenshin and contributors. CavernDS keeps the original dual-screen layout and adds remappable crafting, sprint and quick controls. **Cavern-iOS** is the separate single-screen edition for iPhone and iPad.
 
@@ -46,9 +46,14 @@
 
 This branch is a development build. Use the source instructions below until a signed CavernDS release is available.
 
-1. Back up your worlds before opening them in 26.4. Install the ARM64 APK for the AYN Thor.
+1. Back up your worlds before opening them in 26.4.1. Install the ARM64 APK for the AYN Thor.
 2. Open CavernDS. If you allow shared storage, the app uses `/sdcard/CavernDS`. Its Android package is `dev.kars3n.cavernds`. You can keep ShulkDS installed. To try an existing save, copy a backup into the CavernDS saves folder.
 3. Sign in with Microsoft and leave the app open while it prepares the game files. The inherited sign-in registration identifies itself as Starling. Only use a code you requested in the app.
+
+When updating from 26.4, keep the same package and signing key. CavernDS
+prepares the new game files separately from your saves, settings and account.
+Allow network access and free space for preparation. Multiplayer uses Java
+Edition 26.4.1 (protocol 779). A 26.4 server uses the previous protocol.
 
 ## Build from source
 
@@ -70,6 +75,6 @@ Contact [Kars3n](https://github.com/Kars3n) about this fork. The multiplayer scr
 
 On December 23, 2026, Kars3n adapted the [ShulkDS 26.4 branch](https://github.com/Kars3n/ShulkDS/commit/026755d7e81d62a3321dd462f9aa99a8406df480) for CavernDS. Changes cover the branding, app and storage identity, update source and credits. This fork retains the original authors' work and license notices.
 
-The original ShulkDS, [Horizon](https://github.com/horizon-rust/horizon) and [Starling](https://github.com/starling-client/starling) MIT code remains under MIT. The [Horizon 26.4 update](https://github.com/horizon-rust/horizon/commit/fdbb47cf967baeb810516332a19c79716f27cc39) is LGPL-3.0-or-later. The combined distribution is **LGPL-3.0** and includes contributions from Distant Horizons, Legacy4J and Controlify.
+The original ShulkDS, [Horizon](https://github.com/horizon-rust/horizon) and [Starling](https://github.com/starling-client/starling) MIT code remains under MIT. The [Horizon 26.4 update](https://github.com/horizon-rust/horizon/commit/fdbb47cf967baeb810516332a19c79716f27cc39) and [26.4.1 changes](THIRD_PARTY_NOTICES.md#horizon-minecraft-2641-update) are LGPL-3.0-or-later. The combined distribution is **LGPL-3.0** and includes contributions from Distant Horizons, Legacy4J and Controlify.
 
 See the [license notice](LICENSE), [LGPL v3](licenses/LGPL-3.0.txt), [GPL v3](licenses/GPL-3.0.txt) and [third-party notices](THIRD_PARTY_NOTICES.md). When distributing a build, provide the matching source, license texts and any required build and relinking information. These licenses do not convey rights to Minecraft or third-party branding.

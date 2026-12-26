@@ -8,4 +8,4 @@ This unofficial community project builds on Horizon and Starling. It is not appr
 
 Install the CavernDS APK for your device. The AYN Thor uses `cavernds-1.1.1-arm64-v8a.apk`. CavernDS installs alongside ShulkDS and uses its own sign-in and game files. With shared storage enabled, its folder is `/sdcard/CavernDS`.
 
-Back up your worlds before copying them to CavernDS or opening them in Java Edition 26.4. Keep the original saves until you have checked the copies.
+Back up your worlds before copying them to CavernDS or opening them in Java Edition 26.4.1. Keep the original saves until you have checked the copies.

@@ -668,7 +668,7 @@ impl Game<'_> {
                 self.send(S::SetGameRule(play::SetGameRule {
                     entries: changes
                         .into_iter()
-                        .map(|(name, value)| play::GameRuleEntry {
+                        .map(|(name, value)| play::SetGameRuleEntry {
                             name: format!("minecraft:{name}"),
                             value: value.to_string(),
                         })

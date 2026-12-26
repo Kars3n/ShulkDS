@@ -28,6 +28,15 @@ changes were adapted to ShulkDS's existing engine and Android setup.
 The license texts are included in [LGPL-3.0.txt](licenses/LGPL-3.0.txt) and
 [GPL-3.0.txt](licenses/GPL-3.0.txt).
 
+## Horizon Minecraft 26.4.1 update
+
+On 2026-12-26 Cavern adapted the version pins, game rule codec, world
+data fix and camera changes from [Horizon commit c7911282](https://github.com/horizon-rust/horizon/commit/c79112827764d3f24d0cad6f8c599ddd94981b5c)
+and the transfer packet changes from [commit fcb71e19](https://github.com/horizon-rust/horizon/commit/fcb71e19c20fc0714145b24b14d0ca72ab4db9aa).
+These changes by the Horizon Team and contributors are licensed under
+[LGPL-3.0-or-later](https://github.com/horizon-rust/horizon/blob/c79112827764d3f24d0cad6f8c599ddd94981b5c/README.md).
+The [LGPL](licenses/LGPL-3.0.txt) and [GPL](licenses/GPL-3.0.txt) texts are included.
+
 ## wgpu-hal
 
 `third_party/wgpu-hal` is [wgpu-hal](https://github.com/gfx-rs/wgpu) 30.0.1 by the gfx-rs

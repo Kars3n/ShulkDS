@@ -34,7 +34,32 @@ packet!(ResourcePackPush {
     prompt: Option<Tag> => Opt<Nbt>,
 });
 packet!(StoreCookie { key: String => Ident, payload: Vec<u8> => crate::buf::Bytes });
-packet!(Transfer { host: String => Str, port: i32 => VarInt });
+/// ByteBufCodecs.map(STRING_UTF8, STRING_UTF8): VarInt count then each key and value.
+pub struct Properties;
+impl Codec<Vec<(String, String)>> for Properties {
+    fn read(r: &mut Reader) -> Result<Vec<(String, String)>> {
+        let count = r.count(r.remaining() / 2)?;
+        (0..count)
+            .map(|_| Ok((Str::read(r)?, Str::read(r)?)))
+            .collect()
+    }
+    fn write(v: &Vec<(String, String)>, w: &mut Writer) {
+        w.varint(v.len() as i32);
+        for (key, value) in v {
+            w.string(key);
+            w.string(value);
+        }
+    }
+}
+packet!(
+    /// ClientboundTransferPacket. 26.4 added the connection properties; releases through 26.3 end
+    /// at the port.
+    Transfer {
+        host: String => Str,
+        port: i32 => VarInt,
+        properties: Vec<(String, String)> => Properties,
+    }
+);
 packet!(UpdateEnabledFeatures { features: Vec<String> => List<Ident> });
 packet!(TagEntry { name: String => Ident, ids: Vec<i32> => List<VarInt> });
 packet!(RegistryTags { registry: String => Ident, tags: Vec<TagEntry> => List<TagEntry> });
@@ -226,6 +251,30 @@ packet_enum!(Serverbound, crate::ids::configuration::serverbound {
 mod tests {
     use super::*;
     use crate::packets::round_trip;
+
+    #[test]
+    fn transfer_properties_are_part_of_both_packet_states() {
+        use crate::packets::play;
+        let transfer = Transfer {
+            host: "example.net".into(),
+            port: 25565,
+            properties: vec![("route".into(), "hub".into())],
+        };
+        let expected = b"\x0bexample.net\xdd\xc7\x01\x01\x05route\x03hub";
+        let cfg = Clientbound::Transfer(transfer.clone());
+        assert_eq!(&cfg.encode()[1..], expected);
+        round_trip(cfg, Clientbound::encode, Clientbound::decode);
+        let play = play::Clientbound::Transfer(transfer);
+        let encoded = play.encode();
+        let mut reader = Reader::new(&encoded);
+        assert_eq!(
+            reader.varint().unwrap(),
+            crate::ids::play::clientbound::TRANSFER
+        );
+        assert_eq!(reader.rest(), expected);
+        round_trip(play, play::Clientbound::encode, play::Clientbound::decode);
+        assert!(Transfer::read(&mut Reader::new(&expected[..expected.len() - 1])).is_err());
+    }
 
     #[test]
     fn configuration_round_trips() {

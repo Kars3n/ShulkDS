@@ -623,8 +623,10 @@ mod tests {
         };
         fs::write(&client, []).unwrap();
         fs::write(&server, []).unwrap();
-        write_marker("26.3");
-        assert_eq!(installed_server(&root), None);
+        for previous in ["26.3", "26.4"] {
+            write_marker(previous);
+            assert_eq!(installed_server(&root), None);
+        }
         write_marker(&Pins::starling().version);
         assert_eq!(installed_server(&root), Some(server.clone()));
         fs::remove_file(&client).unwrap();

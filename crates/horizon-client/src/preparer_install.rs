@@ -60,6 +60,7 @@ pub(super) fn activate(made: &Path, destination: &Path) -> Result<(), String> {
             "Cannot activate resources: {error}; previous resources preserved"
         ));
     }
+    horizon_core::prepared_files::invalidate(destination);
     if previous && let Err(error) = fs::remove_dir_all(&backup) {
         log::warn!("Resources installed; old resource backup could not be removed: {error}");
     }
@@ -70,16 +71,21 @@ pub(super) fn activate(made: &Path, destination: &Path) -> Result<(), String> {
 mod tests {
     use super::*;
     fn root() -> std::path::PathBuf {
-        let path = std::env::temp_dir().join(format!(
-            "starling-resource-swap-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir_all(&path).unwrap();
-        path
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        // Parallel swaps can start on the same clock tick. Claim each directory exclusively.
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        loop {
+            let path = std::env::temp_dir().join(format!(
+                "starling-resource-swap-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return path,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("Cannot create resource test directory {path:?}: {e}"),
+            }
+        }
     }
     #[test]
     fn apk_source_refresh_removes_old_inputs_but_keeps_work_cache() {
@@ -119,6 +125,33 @@ mod tests {
         assert!(!dir.join(".resources.starling-previous").exists());
         fs::remove_dir_all(dir).unwrap();
     }
+    #[test]
+    fn retry_after_upgrade_reads_assets_from_the_new_installation() {
+        use horizon_core::prepared_files;
+        let dir = root();
+        let target = dir.join("resources");
+        let made = dir.join("prepared");
+        let file = target.join("assets/language.json");
+        for (folder, version) in [(&target, "26.4"), (&made, horizon_core::VANILLA_VERSION)] {
+            fs::create_dir_all(folder.join("assets")).unwrap();
+            fs::write(
+                folder.join("horizon-resources.json"),
+                format!(r#"{{"minecraft":"{version}"}}"#),
+            )
+            .unwrap();
+            fs::write(folder.join("assets/language.json"), version).unwrap();
+        }
+        prepared_files::write(&target).unwrap();
+        assert_eq!(prepared_files::read_to_string(&file).unwrap(), "26.4");
+        activate(&made, &target).unwrap();
+        assert_eq!(
+            prepared_files::read_to_string(&file).unwrap(),
+            horizon_core::VANILLA_VERSION
+        );
+        prepared_files::invalidate(&target);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn interrupted_swap_restores_before_a_failed_retry() {
         let dir = root();

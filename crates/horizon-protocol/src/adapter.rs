@@ -1,5 +1,5 @@
 //! Speaking to servers of an older release: the first layer of the native protocol adapter (roadmap
-//! `older-servers`). Horizon's packets are 26.4's; a server on another protocol numbers them differently.
+//! `older-servers`). Horizon's packets are 26.4.1's; a server on another protocol numbers them differently.
 //! This maps packet ids per connection state, both ways. It does not translate packet contents.
 pub mod v26_2;
 

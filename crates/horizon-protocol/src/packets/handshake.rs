@@ -25,14 +25,14 @@ mod tests {
     #[test]
     fn intention_bytes() {
         let p = Serverbound::Intention(Intention {
-            protocol: 778,
+            protocol: crate::PROTOCOL_VERSION,
             host: "localhost".into(),
             port: 25565,
             intent: LOGIN,
         });
         let body = p.encode();
         assert_eq!(body[0], 0);
-        assert_eq!(&body[1..3], &[0x8a, 0x06]);
+        assert_eq!(&body[1..3], &[0x8b, 0x06]);
         assert_eq!(&body[body.len() - 3..], &[0x63, 0xdd, 2]);
         crate::packets::round_trip(p, Serverbound::encode, Serverbound::decode);
     }

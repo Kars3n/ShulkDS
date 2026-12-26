@@ -285,6 +285,7 @@ fn install_resources(path: &Path, prefix: &str, resources: &Path) -> Result<(), 
         let _ = fs::rename(&old, resources);
         return Err(format!("could not replace the resources: {e}"));
     }
+    horizon_core::prepared_files::invalidate(resources);
     let _ = fs::remove_dir_all(&old);
     Ok(())
 }
@@ -535,9 +536,9 @@ mod tests {
             ),
             (
                 "res.zip",
-                &[("26.4/horizon-resources.json", b"{}")],
+                &[("26.4.1/horizon-resources.json", b"{}")],
                 Kind::Resources,
-                "26.4/",
+                "26.4.1/",
             ),
             (
                 "m.zip",
@@ -683,8 +684,8 @@ mod tests {
         zip_of(
             &right,
             &[
-                ("26.4/horizon-resources.json", manifest.as_bytes()),
-                ("26.4/facts.json", b"[]"),
+                ("26.4.1/horizon-resources.json", manifest.as_bytes()),
+                ("26.4.1/facts.json", b"[]"),
             ],
         );
         let done = install(&right, "right.zip", &places).unwrap();

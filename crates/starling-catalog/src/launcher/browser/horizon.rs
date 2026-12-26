@@ -949,7 +949,7 @@ mod tests {
                     "license": "MIT",
                     "version": "2.0.1",
                     "published": "2026-11-20",
-                    "game": "26.4",
+                    "game": "26.4.1",
                     "file": "skins_3d-2.0.1.hmod",
                     "sha256": "a0248c381a0e5f803aa5f4e85152ed8813a7e049699b066506a569e93db1b695",
                     "size": 16512
@@ -963,7 +963,7 @@ mod tests {
                     "license": "MIT",
                     "version": "3.1.4",
                     "published": "2026-11-09",
-                    "game": "26.4",
+                    "game": "26.4.1",
                     "file": "additional_lights.hmod",
                     "sha256": "9fc4f2f9e2a259d475202749c269673301da13a9d2ff0cec6346947becaacb83",
                     "size": 262863
