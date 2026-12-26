@@ -39,7 +39,6 @@ const ACCENT_RED: u32 = u32::from_le_bytes([224, 86, 86, 255]);
 const ACCENT_VIOLET: u32 = u32::from_le_bytes([178, 124, 240, 255]);
 
 pub(super) struct ShulkdsUpdateView {
-    pub version: String,
     pub size_mb: String,
     pub highlights: Vec<String>,
     pub stage_title: String,
@@ -695,12 +694,8 @@ impl Game<'_> {
             let card_h = (recess_h - recess_pad * 2.0).max(60.0);
             self.draw_stone_panel(batch, [card_x, card_y, card_w, card_h]);
 
-            let hdr = if upd.version.is_empty() {
-                upd.stage_title.clone()
-            } else {
-                format!("CavernDS v{} Available", upd.version)
-            };
-            let (hdr_fit, hs) = self.fit_text_width(&hdr, card_w - 18.0, 1.08);
+            let hdr = &upd.stage_title;
+            let (hdr_fit, hs) = self.fit_text_width(hdr, card_w - 18.0, 1.08);
             batch.text_scaled(
                 &self.gui.atlas,
                 &hdr_fit,

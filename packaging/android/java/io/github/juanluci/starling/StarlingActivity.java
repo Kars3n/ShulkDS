@@ -11,7 +11,9 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -580,11 +582,12 @@ public class StarlingActivity extends NativeActivity {
         if (secondaryDisplay != null) {
             secondaryDisplay.resume();
         }
-        if (pendingUpdateApk != null
-                && (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls())) {
+        if (pendingUpdateApk != null) {
             String apk = pendingUpdateApk;
             pendingUpdateApk = null;
-            launchPackageInstaller(apk);
+            if (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls()) {
+                launchPackageInstaller(apk);
+            }
         }
     }
 
@@ -1144,11 +1147,58 @@ public class StarlingActivity extends NativeActivity {
         return getPackageName();
     }
 
-    /** Whether this is a release (signed with the release key, not debuggable): only a release
-     * can install the next one over itself. */
+    /** Debuggability is independent of the actual signing certificate. */
     public boolean releaseBuild() {
         return (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)
                 == 0;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static Signature[] apkSigners(PackageInfo info) {
+        if (Build.VERSION.SDK_INT >= 28) {
+            return info.signingInfo == null ? null : info.signingInfo.getApkContentsSigners();
+        }
+        return info.signatures;
+    }
+
+    /** Called on the download worker. Return an empty string only for an in-place upgrade. */
+    @SuppressWarnings("deprecation")
+    public String validateUpdate(String name, String expectedVersion) {
+        if (name == null || !name.matches("[A-Za-z0-9._-]+\\.apk")) {
+            return "Invalid update filename.";
+        }
+        File apk = new File(new File(getFilesDir(), "updates"), name);
+        try {
+            PackageManager pm = getPackageManager();
+            int flags = Build.VERSION.SDK_INT >= 28
+                    ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+            PackageInfo current = pm.getPackageInfo(getPackageName(), flags);
+            PackageInfo next = pm.getPackageArchiveInfo(apk.getPath(), flags);
+            if (next == null) {
+                return "Android could not read the downloaded APK.";
+            }
+            if (!getPackageName().equals(next.packageName)) {
+                return "This APK is for a different app or edition.";
+            }
+            if (!expectedVersion.equals(next.versionName)) {
+                return "The APK version does not match its release.";
+            }
+            if (Build.VERSION.SDK_INT >= 28
+                    ? next.getLongVersionCode() <= current.getLongVersionCode()
+                    : next.versionCode <= current.versionCode) {
+                return "This APK is not a newer build.";
+            }
+            Signature[] installed = apkSigners(current);
+            Signature[] downloaded = apkSigners(next);
+            if (installed == null || installed.length == 0 || downloaded == null
+                    || !new java.util.HashSet<>(java.util.Arrays.asList(installed))
+                            .equals(new java.util.HashSet<>(java.util.Arrays.asList(downloaded)))) {
+                return "The signing certificate differs from this install. Keep your installed app.";
+            }
+            return "";
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            return "Android could not verify this update.";
+        }
     }
 
     private boolean launchPackageInstaller(String name) {

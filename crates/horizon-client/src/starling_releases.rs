@@ -1,5 +1,8 @@
 //! CavernDS Android app updates and native mod builds.
 
+#[cfg(any(target_os = "android", test))]
+pub mod app_updates;
+
 /// Only the CavernDS fork supplies releases for this app.
 pub const REPOSITORIES: [&str; 1] = ["Kars3n/ShulkDS"];
 
@@ -25,15 +28,26 @@ pub fn native_builds_url(repository: &str) -> String {
     format!("https://api.github.com/repos/{repository}/releases/tags/native-builds")
 }
 
-/// Whether version `latest` (a tag: `v0.1.2`) comes after `current` (`0.1.1`), number by number.
+/// App releases use numeric versions. Do not treat an unrelated tag or a
+/// version suffix as a newer CavernDS build.
+fn version_numbers(version: &str) -> Option<[u32; 4]> {
+    let mut numbers = [0; 4];
+    let mut count = 0;
+    let version = version.strip_prefix('v').unwrap_or(version);
+    for part in version.split('.') {
+        if part.is_empty() || !part.bytes().all(|n| n.is_ascii_digit()) {
+            return None;
+        }
+        *numbers.get_mut(count)? = part.parse().ok()?;
+        count += 1;
+    }
+    (count >= 2).then_some(numbers)
+}
+
 pub fn newer(latest: &str, current: &str) -> bool {
-    let numbers = |v: &str| -> Vec<u64> {
-        v.trim_start_matches('v')
-            .split(['.', '-', '+'])
-            .map(|part| part.parse().unwrap_or(0))
-            .collect()
-    };
-    numbers(latest) > numbers(current)
+    version_numbers(latest)
+        .zip(version_numbers(current))
+        .is_some_and(|(new, old)| new > old)
 }
 
 /// A CavernDS release's APK.
@@ -95,11 +109,15 @@ pub fn update_in_with_prefix(
     abi: &str,
     prefix: &str,
 ) -> Option<Update> {
+    let apk = package_in(latest, abi, prefix)?;
+    newer(&apk.version, current).then_some(apk)
+}
+
+fn package_in(latest: &serde_json::Value, abi: &str, prefix: &str) -> Option<Update> {
     let tag = latest["tag_name"].as_str()?;
-    if !newer(tag, current) {
-        return None;
-    }
-    let version = tag.trim_start_matches('v');
+    let tag = tag.strip_prefix("cavernds-").unwrap_or(tag);
+    version_numbers(tag)?;
+    let version = tag.strip_prefix('v').unwrap_or(tag);
     let versioned = format!("{prefix}-{version}-{abi}.apk");
     let unversioned = format!("{prefix}-{abi}.apk");
     let assets = latest["assets"].as_array()?;
@@ -119,10 +137,9 @@ pub fn update_in_with_prefix(
         .map(str::to_owned)
         .unwrap_or_else(|| url.clone());
     let sums_url = assets.iter().find_map(|a| {
-        if a["name"].as_str() == Some("SHA256SUMS.txt") {
-            a["url"]
+        if matches!(a["name"].as_str(), Some("SHA256SUMS.txt" | "SHA256SUMS")) {
+            a["browser_download_url"]
                 .as_str()
-                .or_else(|| a["browser_download_url"].as_str())
                 .filter(|u| u.starts_with("https://"))
                 .map(str::to_owned)
         } else {
@@ -196,7 +213,9 @@ pub fn sha256_from_sums(sums_text: &str, asset_name: &str) -> Option<[u8; 32]> {
         if line.len() < 66 {
             continue;
         }
-        let (hex_part, rest) = line.split_at(64);
+        let Some((hex_part, rest)) = line.split_at_checked(64) else {
+            continue;
+        };
         if !rest.starts_with(' ') && !rest.starts_with('\t') {
             continue;
         }
@@ -458,8 +477,7 @@ mod tests {
             json!({"tag_name": "v0.7.8", "assets": [asset("Horizon-Android-0.7.8-arm64-v8a.apk")]});
         assert_eq!(update_for_abi(&horizon, "0.2.2", "arm64-v8a"), None);
         // A preview build is another app, signed with another key.
-        let preview =
-            json!({"tag_name": "v0.8.0", "assets": [asset("cavernds-preview-0.8.0-arm64-v8a.apk")]});
+        let preview = json!({"tag_name": "v0.8.0", "assets": [asset("cavernds-preview-0.8.0-arm64-v8a.apk")]});
         assert_eq!(update_for_abi(&preview, "0.2.2", "arm64-v8a"), None);
         let release = json!({"tag_name": "v0.8.0", "assets": [
             asset("cavernds-preview-0.8.0-arm64-v8a.apk"),
@@ -529,7 +547,7 @@ mod tests {
         );
         assert_eq!(
             u.sums_url.as_deref(),
-            Some("https://api.github.com/repos/Kars3n/ShulkDS/releases/assets/99")
+            Some("https://github.com/Kars3n/ShulkDS/releases/download/v1.0.2/SHA256SUMS.txt")
         );
         assert_eq!(
             u.highlights,

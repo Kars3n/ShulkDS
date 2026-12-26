@@ -332,8 +332,7 @@ pub fn restart_app() {
     with_activity(|env, activity| env.call_method(activity, "restart", "()V", &[]).map(drop));
 }
 
-/// This APK's version (versionName), and whether it is a release, which only can install the
-/// next release over itself (game/update_offer.rs).
+/// This APK's versionName and whether it is a non-debuggable build.
 pub fn app_version() -> Option<(String, bool)> {
     with_activity(|env, activity| {
         let name = env
@@ -363,6 +362,29 @@ pub fn package_id() -> Option<String> {
         Ok((!s.is_empty()).then_some(s))
     })
     .flatten()
+}
+
+/// Ask PackageManager to check the downloaded APK on the worker thread.
+pub fn validate_update(name: &str, version: &str) -> Result<(), String> {
+    let error = with_activity(|env, activity| {
+        let name = env.new_string(name)?;
+        let version = env.new_string(version)?;
+        let message = env
+            .call_method(
+                activity,
+                "validateUpdate",
+                "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                &[
+                    jni::objects::JValue::Object(&name),
+                    jni::objects::JValue::Object(&version),
+                ],
+            )?
+            .l()?;
+        let message = jni::objects::JString::from(message);
+        Ok(String::from(env.get_string(&message)?))
+    })
+    .ok_or("Android could not verify this update.")?;
+    if error.is_empty() { Ok(()) } else { Err(error) }
 }
 
 /// Android's installer on `name`, an APK the game downloaded to files/updates/.

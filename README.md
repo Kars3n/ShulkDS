@@ -55,6 +55,20 @@ prepares the new game files separately from your saves, settings and account.
 Allow network access and free space for preparation. Multiplayer uses Java
 Edition 26.4.1 (protocol 779). A 26.4 server uses the previous protocol.
 
+## App updates
+
+From the title, open **Options → About & Support → Check for Updates**. The optional
+**Auto Updates** check runs at startup. **Tomorrow** snoozes the prompt for 24 hours.
+Select **Download** to fetch the APK, then **Install** to open Android’s confirmation.
+If Android asks for permission to install from this app, return to CavernDS after
+reviewing the prompt. A different signing key requires a compatible build from
+the original signer. Keep your installed app and back up your saves.
+
+CavernDS checks the 100 most recent [fork releases](https://github.com/Kars3n/ShulkDS/releases)
+for its edition and CPU. Standard builds skip prereleases. Dev and Preview each use
+their own APKs. An empty feed, a failed check and an up-to-date installation
+have separate messages. Branch commits alone do not trigger updates.
+
 ## Build from source
 
 Use Rust 1.90 or later with the `aarch64-linux-android` target, [cargo-ndk](https://github.com/bbqsrc/cargo-ndk), Android SDK 36, Build Tools 36.0.0, NDK 28.2.13676358, JDK 25 and Python 3.10 or later.
@@ -65,7 +79,21 @@ cd CavernDS
 python3 packaging/android/build_apk.py --profile fast
 ```
 
-The build writes `target/android/cavernds-1.1.1-arm64-v8a.apk`. Local builds use a debug key by default. Android requires the same signing identity for in-place updates.
+The build writes `target/android/cavernds-1.1.2-arm64-v8a.apk`. Local builds use a debug key by default. Android requires the same signing identity for in-place updates.
+
+### Preparing a release for the updater
+
+Increase both `VERSION_NAME` and `VERSION_CODE` in `packaging/android/build_apk.py`.
+Keep the signing key for each existing package. Build each desired edition with the
+same source and version. The standard command above, `--dev` and `--preview` produce
+`cavernds-<version>-<abi>.apk`, `cavernds-dev-<version>-<abi>.apk` and
+`cavernds-preview-<version>-<abi>.apk`. Keep signing material separate from release assets.
+
+On the fork, attach the matching APKs and generated `target/android/SHA256SUMS.txt`
+to a release tagged `v<version>` or `cavernds-v<version>`. The updater checks
+GitHub’s SHA-256 digest or the matching checksum from the same release, the byte
+count, package ID, app version, increasing version code and signing certificates
+before offering the installer. The game version (26.4.1) is separate from the app version.
 
 ## Services and support
 

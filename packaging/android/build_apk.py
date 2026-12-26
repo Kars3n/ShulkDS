@@ -21,6 +21,7 @@ HORIZON_ANDROID_KEYSTORE it signs with a debug key kept in target/android.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -39,8 +40,8 @@ LABEL = "CavernDS"
 # StarlingActivity.sharedFolder uses CavernDSDev and CavernDSPreview respectively.
 DEV_SUFFIX = ".dev"
 VARIANTS = {"dev": (DEV_SUFFIX, " Dev"), "preview": (".preview", " Preview")}
-VERSION_NAME = "1.1.1"
-VERSION_CODE = 117
+VERSION_NAME = "1.1.2"
+VERSION_CODE = 118
 MIN_SDK = 26  # AAudio (cpal)
 TARGET_SDK = 35
 PLATFORM = 36
@@ -311,6 +312,22 @@ def sign(build_tools, aligned, apk, out):
     run(apksigner, "verify", apk)
 
 
+def write_checksums(out):
+    """List only this app version's release assets, across variants and ABIs."""
+    lines = []
+    for prefix in ("cavernds", *(f"cavernds-{variant}" for variant in VARIANTS)):
+        for abi in TARGETS:
+            apk = out / f"{prefix}-{VERSION_NAME}-{abi}.apk"
+            if not apk.is_file() or apk.is_symlink():
+                continue
+            digest = hashlib.sha256()
+            with apk.open("rb") as stream:
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(block)
+            lines.append(f"{digest.hexdigest()}  {apk.name}\n")
+    (out / "SHA256SUMS.txt").write_text("".join(lines), encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -380,6 +397,7 @@ def main():
     run(tool(build_tools, "zipalign"), "-P", "16", "-f", "4", out / "unsigned.apk", aligned)
     apk = out / f"cavernds{'-' + variant if variant else ''}-{VERSION_NAME}-{args.abi}.apk"
     sign(build_tools, aligned, apk, out)
+    write_checksums(out)
     print(apk)
     if args.zip:
         # Sent where an .apk is refused (a chat, a phone away from adb): unzip, then install.
