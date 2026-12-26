@@ -121,7 +121,7 @@ impl Game<'_> {
         let config = serde_json::json!({ "mcpServers": { "horizon-game": {
             "command": ctl, "args": ["--socket", socket, "mcp"] } } });
         format!(
-            "Horizon agent control (this computer only)\nSocket: {}\nTry it: \"{}\" --socket \"{}\" state\nMCP config:\n{}\n",
+            "Horizon agent control (this device only)\nSocket: {}\nTry it: \"{}\" --socket \"{}\" state\nMCP config:\n{}\n",
             socket.display(),
             ctl.display(),
             socket.display(),
@@ -205,7 +205,7 @@ mod tests {
             [
                 "Verbunden: 2 Agentenverbindungen, letzter Befehl vor 5 s",
                 "Socket: ctl.sock (Verbindungsdaten kopieren für den vollständigen Pfad)",
-                "Nur lokal: Agenten auf diesem Computer, nie über das Netzwerk.",
+                "Nur lokal: Agenten auf diesem Gerät, nie über das Netzwerk.",
             ]
         );
         assert_eq!(
@@ -214,7 +214,7 @@ mod tests {
                 "Połączono: 1 połączenie agenta",
                 "Otwarte na tę sesję przez program, który uruchomił grę.",
                 "Gniazdo: ctl.sock (skopiuj dane, aby poznać pełną ścieżkę)",
-                "Tylko lokalnie: agenci na tym komputerze, nigdy przez sieć.",
+                "Tylko lokalnie: agenci na tym urządzeniu, nigdy przez sieć.",
             ]
         );
         let (off, missed) = scoped(Language::load(&[], "fr_fr"), || {
@@ -225,7 +225,7 @@ mod tests {
             off,
             [
                 "Désactivé : les agents ne peuvent pas joindre ce jeu.",
-                "Local uniquement : agents sur cet ordinateur, jamais via le réseau.",
+                "Local uniquement : agents sur cet appareil, jamais via le réseau.",
             ]
         );
     }

@@ -157,6 +157,14 @@ const LAYERS: &[(&str, &str)] = &[
     ("pig_saddle", "pig#saddle"),
     ("strider_saddle", "strider#saddle"),
     ("nautilus_saddle", "nautilus#saddle"),
+    ("horse_saddle", "horse#saddle"),
+    ("donkey_saddle", "donkey#saddle"),
+    ("mule_saddle", "mule#saddle"),
+    ("skeleton_horse_saddle", "skeleton_horse#saddle"),
+    ("zombie_horse_saddle", "zombie_horse#saddle"),
+    // The game's own names for these two put `_baby` in the middle.
+    ("happy_ghast_baby_harness", "happy_ghast_baby_harness#main"),
+    ("happy_ghast_baby_ropes", "happy_ghast_baby_ropes#main"),
     ("tropical_fish_a", "tropical_fish_small#main"),
     ("tropical_fish_b", "tropical_fish_large#main"),
     ("tropical_fish_pattern_a", "tropical_fish_small#pattern"),
@@ -170,16 +178,22 @@ const LAYERS: &[(&str, &str)] = &[
 
 /// The model layer a CEM model name reshapes.
 fn layer_key(name: &str) -> String {
+    if let Some((_, key)) = LAYERS.iter().find(|(n, _)| *n == name) {
+        return (*key).to_owned();
+    }
     // `<model>_baby[_<layer>]`: the adult's layer on the baby model.
     if let Some((base, rest)) = name.split_once("_baby") {
         let adult = layer_key(&format!("{base}{rest}"));
         let (model, layer) = adult.split_once('#').unwrap_or((&adult, "main"));
         return format!("{model}_baby#{layer}");
     }
-    match LAYERS.iter().find(|(n, _)| *n == name) {
-        Some((_, key)) => (*key).to_owned(),
-        None => format!("{name}#main"),
+    // Worn armour: `zombie_helmet` is `zombie#helmet`.
+    for slot in ["helmet", "chestplate", "leggings", "boots"] {
+        if let Some(model) = name.strip_suffix(slot).and_then(|m| m.strip_suffix('_')) {
+            return format!("{model}#{slot}");
+        }
     }
+    format!("{name}#main")
 }
 
 /// The layer of a model layer key: `wool` of `sheep#wool`.
@@ -281,6 +295,13 @@ fn vanilla_part(model: &str, part: &str) -> String {
         "left_front_leg",
     ];
     let spider = matches!(model, "spider" | "cave_spider");
+    let equine = matches!(
+        model
+            .strip_suffix("_saddle")
+            .or_else(|| model.strip_suffix("_armor"))
+            .unwrap_or(model),
+        "horse" | "donkey" | "mule" | "skeleton_horse" | "zombie_horse"
+    );
     let renamed: Option<String> = match (model, part) {
         (_, "headwear") => Some("hat".into()),
         (_, "back_left_leg") => Some("left_hind_leg".into()),
@@ -307,6 +328,15 @@ fn vanilla_part(model: &str, part: &str) -> String {
         }
         ("turtle", "body2") => Some("egg_belly".into()),
         ("ravager", "jaw") => Some("mouth".into()),
+        ("wolf" | "wolf_armor" | "wolf_collar", "mane") => Some("upper_body".into()),
+        ("guardian" | "elder_guardian", "body") => Some("head".into()),
+        ("happy_ghast_harness", "body") => Some("harness".into()),
+        ("salmon" | "salmon_small" | "salmon_large", "tail") => Some("back_fin".into()),
+        ("salmon" | "salmon_small" | "salmon_large", "fin_back_1") => Some("top_front_fin".into()),
+        ("salmon" | "salmon_small" | "salmon_large", "fin_back_2") => Some("top_back_fin".into()),
+        ("puffer_fish_small", "tail") => Some("back_fin".into()),
+        ("puffer_fish_small", "eye_right") => Some("right_eye".into()),
+        ("puffer_fish_small", "eye_left") => Some("left_eye".into()),
         ("bee" | "warden", "body") => Some("bone".into()),
         ("bee" | "warden", "torso") => Some("body".into()),
         ("snow_golem", "body") => Some("upper_body".into()),
@@ -344,9 +374,14 @@ fn vanilla_part(model: &str, part: &str) -> String {
         ("cat" | "ocelot" | "cat_collar", "tail") => Some("tail1".into()),
         ("bat", "outer_right_wing") => Some("right_wing_tip".into()),
         ("bat", "outer_left_wing") => Some("left_wing_tip".into()),
-        ("cod" | "tropical_fish_a" | "tropical_fish_b", "fin_back" | "fin_top") => {
-            Some("top_fin".into())
-        }
+        (
+            "cod"
+            | "tropical_fish_a"
+            | "tropical_fish_b"
+            | "tropical_fish_pattern_a"
+            | "tropical_fish_pattern_b",
+            "fin_back" | "fin_top",
+        ) => Some("top_fin".into()),
         // The big and medium pufferfish have blue fins; the small one has plain `right_fin`s
         // (the fin animation in aquatic.rs).
         ("puffer_fish_big" | "puffer_fish_medium", "fin_right") => Some("right_blue_fin".into()),
@@ -369,12 +404,8 @@ fn vanilla_part(model: &str, part: &str) -> String {
         ("strider" | "strider_saddle", _) => part
             .strip_prefix("hair_")
             .map(|rest| format!("{rest}_bristle")),
-        ("horse" | "donkey" | "mule" | "skeleton_horse" | "zombie_horse", "neck") => {
-            Some("head_parts".into())
-        }
-        ("horse" | "donkey" | "mule" | "skeleton_horse" | "zombie_horse", "mouth") => {
-            Some("upper_mouth".into())
-        }
+        (_, "neck") if equine => Some("head_parts".into()),
+        (_, "mouth") if equine => Some("upper_mouth".into()),
         _ => None,
     };
     renamed.unwrap_or_else(|| part.to_owned())
@@ -387,6 +418,7 @@ impl CemLayer {
         let mut out = vanilla.clone();
         let mut count = 0;
         let mut ids = HashMap::new();
+        let mut offsets = HashMap::new();
         // Each entry's `this` and `part`, and its animations.
         let mut entries = Vec::new();
         for p in &jem.parts {
@@ -396,14 +428,14 @@ impl CemLayer {
             } else {
                 p.part.clone()
             };
-            let mut bone = part(&p.bone, &mut count, &mut ids);
+            let mut bone = part(&p.bone, &mut count, &mut ids, &mut offsets);
             bone.pose[6..9].fill(p.scale);
             let Some(node) = find_mut(&mut out, &target) else {
                 log::warn!("Horizon: custom entity model {name}: no part {}", p.part);
                 continue;
             };
             if !p.attach {
-                node.polygons.clear();
+                clear(node, &model);
             }
             // A replacing entry stands in for the vanilla part; an attached one is its own.
             let this = if p.attach {
@@ -414,10 +446,13 @@ impl CemLayer {
             entries.push((this, target, p.animations.as_slice()));
             node.children.push(bone);
         }
+        let listed: Vec<&str> = jem.parts.iter().map(|p| p.part.as_str()).collect();
         let names = super::cem_anim::Names {
             model: &out,
             vanilla: &|p| vanilla_part(&model, p),
             ids: &ids,
+            offsets: &offsets,
+            entries: &listed,
         };
         let animation = super::cem_anim::compile_animation(name, &names, &entries);
         Self {
@@ -426,6 +461,49 @@ impl CemLayer {
             texture: jem.texture.as_deref().and_then(atlas_name),
         }
     }
+}
+
+/// Takes the boxes off a part a pack replaces, and off the parts below it that OptiFine has no
+/// name for: no pack could replace those, so OptiFine drops them with the part.
+fn clear(part: &mut Part, model: &str) {
+    part.polygons.clear();
+    for child in &mut part.children {
+        if unnamed(model, &child.name) {
+            clear(child, model);
+        }
+    }
+}
+
+/// Whether the nested vanilla part `part` of `model` is missing from OptiFine's part names
+/// (`cem_model.txt`). The game's code splits these off; OptiFine sees them as one with the
+/// part they hang on.
+fn unnamed(model: &str, part: &str) -> bool {
+    let ear = matches!(part, "left_ear" | "right_ear");
+    let horn = matches!(part, "left_horn" | "right_horn");
+    let hand = matches!(part, "left_hand" | "right_hand");
+    // `_r1`: a rotated box Blockbench exports as its own part.
+    part.ends_with("_r1")
+        || match model {
+            "parrot" => matches!(part, "beak1" | "beak2" | "feather" | "head2"),
+            "witch" => matches!(part, "hat2" | "hat3" | "hat4"),
+            "wolf" | "wolf_armor" | "wolf_collar" => {
+                ear || matches!(part, "real_head" | "real_tail")
+            }
+            "fox" => ear || part == "nose",
+            "goat" => ear || part == "HeadMain",
+            "bat" => ear,
+            "hoglin" | "zoglin" | "ravager" | "cold_cow" => horn,
+            "dolphin" => part == "nose",
+            "evoker" | "illusioner" | "pillager" | "vindicator" => part == "left_shoulder",
+            "villager" | "wandering_trader" => hand,
+            "frog" => {
+                hand || matches!(part, "left_foot" | "right_foot" | "left_eye" | "right_eye")
+            }
+            "bogged" => part.starts_with("brown_mushroom_") || part.starts_with("red_mushroom_"),
+            "breeze" => part == "eyes" || part.starts_with("rod_"),
+            "strider" => part.starts_with("bristle"),
+            _ => false,
+        }
 }
 
 /// The first part named `name`, depth first (`ModelPart.getChild` through the tree).
@@ -438,12 +516,20 @@ fn find_mut<'a>(part: &'a mut Part, name: &str) -> Option<&'a mut Part> {
 
 /// A baked bone as a model part. Its name, `cem#<n>`, is unique in the model, so its pose is
 /// its own whatever the files call their ids.
-/// `ids` gets the bone's id, if it has one, under that name.
-fn part(bone: &Bone, count: &mut usize, ids: &mut HashMap<String, String>) -> Part {
+/// `ids` gets the bone's id, if it has one, under that name, and `offsets` its shift.
+fn part(
+    bone: &Bone,
+    count: &mut usize,
+    ids: &mut HashMap<String, String>,
+    offsets: &mut HashMap<String, [f32; 3]>,
+) -> Part {
     let name = format!("cem#{count}");
     *count += 1;
     if let Some(id) = &bone.id {
         ids.insert(name.clone(), id.clone());
+    }
+    if bone.offset != [0.0; 3] {
+        offsets.insert(name.clone(), bone.offset);
     }
     let [x, y, z] = bone.pivot;
     let [rx, ry, rz] = bone.rotation;
@@ -459,7 +545,7 @@ fn part(bone: &Bone, count: &mut usize, ids: &mut HashMap<String, String>) -> Pa
                 cull_back: false,
             })
             .collect(),
-        children: bone.children.iter().map(|c| part(c, count, ids)).collect(),
+        children: bone.children.iter().map(|c| part(c, count, ids, offsets)).collect(),
     }
 }
 
@@ -500,6 +586,9 @@ mod tests {
             ("cold_chicken", "cold_chicken#main"),
             ("puffer_fish_big", "pufferfish_big#main"),
             ("tropical_fish_pattern_b", "tropical_fish_large#pattern"),
+            ("horse_saddle", "horse#saddle"),
+            ("happy_ghast_baby_ropes", "happy_ghast_baby_ropes#main"),
+            ("zombie_baby_helmet", "zombie_baby#helmet"),
         ] {
             assert_eq!(layer_key(name), key, "{name}");
         }
@@ -529,9 +618,44 @@ mod tests {
             ("puffer_fish_medium", "fin_left", "left_blue_fin"),
             ("puffer_fish_small", "fin_right", "right_fin"),
             ("rabbit", "left_foot", "left_hind_foot"),
+            ("wolf", "mane", "upper_body"),
+            ("guardian", "body", "head"),
+            ("salmon", "tail", "back_fin"),
+            ("puffer_fish_small", "eye_right", "right_eye"),
+            ("horse_armor", "neck", "head_parts"),
+            ("skeleton_horse", "mouth", "upper_mouth"),
         ] {
             assert_eq!(vanilla_part(model, part), vanilla, "{model} {part}");
         }
+    }
+
+    #[test]
+    fn replacing_a_part_drops_what_optifine_has_no_name_for() {
+        let node = |name: &str, children| Part {
+            name: name.into(),
+            pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            polygons: vec![Polygon {
+                normal: [0.0; 3],
+                vertices: [[0.0; 5]; 4],
+                cull_back: false,
+            }],
+            children,
+        };
+        // The witch's hat hangs on her head but is a part of its own; its tip is not.
+        let mut head = node(
+            "head",
+            vec![node("nose", vec![]), node("hat", vec![node("hat2", vec![])])],
+        );
+        clear(&mut head, "witch");
+        assert!(head.polygons.is_empty());
+        let hat = &mut head.children[1];
+        assert_eq!((hat.polygons.len(), hat.children[0].polygons.len()), (1, 1));
+        clear(hat, "witch");
+        assert!(hat.polygons.is_empty() && hat.children[0].polygons.is_empty());
+        assert_eq!(head.children[0].polygons.len(), 1);
+        let mut head = node("head", vec![node("beak1", vec![]), node("head2", vec![])]);
+        clear(&mut head, "parrot");
+        assert!(head.children.iter().all(|c| c.polygons.is_empty()));
     }
 
     #[test]
@@ -1072,5 +1196,50 @@ mod tests {
             }
         }
         assert!(missing.is_empty(), "{missing:#?}");
+    }
+
+    /// A real pack over the real model layers, everything the loader refuses printed:
+    /// `HORIZON_RESOURCES=<prepared> HORIZON_CEM_PACK=<unpacked pack> cargo test ... -- --ignored`.
+    #[test]
+    #[ignore = "reads a prepared resource folder and a pack from the environment"]
+    fn a_pack_from_the_environment_loads_without_warnings() {
+        static LOG: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+        struct Keep;
+        impl log::Log for Keep {
+            fn enabled(&self, _: &log::Metadata) -> bool {
+                true
+            }
+            fn log(&self, record: &log::Record) {
+                if record.level() <= log::Level::Warn {
+                    LOG.lock().unwrap().push(record.args().to_string());
+                }
+            }
+            fn flush(&self) {}
+        }
+        let _ = log::set_logger(&Keep);
+        log::set_max_level(log::LevelFilter::Warn);
+        let dir = |name: &str| std::path::PathBuf::from(std::env::var(name).unwrap());
+        let types: HashMap<String, Arc<MobType>> =
+            crate::mobs::MobTypes::load(&dir("HORIZON_RESOURCES"))
+                .unwrap()
+                .types
+                .into_iter()
+                .map(|(k, v)| (k, Arc::new(v)))
+                .collect();
+        let pack = dir("HORIZON_CEM_PACK");
+        let models = CemModels::load(&pack, &types);
+        let vanilla = vanilla_layers(&types);
+        for name in jem_files(&pack).keys() {
+            if models.layer(&layer_key(name)).is_none() {
+                let known = vanilla.contains_key(layer_key(name).as_str());
+                println!("no layer for {name} (known: {known})");
+            }
+        }
+        println!("{} layers", models.layers.len());
+        let log = LOG.lock().unwrap();
+        for line in log.iter() {
+            println!("{line}");
+        }
+        assert!(log.is_empty(), "{} warnings", log.len());
     }
 }

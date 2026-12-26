@@ -772,7 +772,7 @@ public class StarlingActivity extends NativeActivity {
         if (missing.isEmpty()) {
             return;
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(this, R.style.Starling_Alert)
                 .setTitle("A native mod needs a permission")
                 .setMessage(said + "\n\nAndroid asks you next. You can change it later in the "
                         + "app's settings.")
@@ -814,12 +814,12 @@ public class StarlingActivity extends NativeActivity {
         float dp = getResources().getDisplayMetrics().density;
         // The game's own look, not the system's white box; the keyboard leaves the warning in view.
         GradientDrawable box = new GradientDrawable();
-        box.setColor(0xFF1E2127);
+        box.setColor(getColor(R.color.starling_page));
         box.setCornerRadius(8 * dp);
-        box.setStroke(Math.round(dp), 0xFF8B7CF6);
+        box.setStroke(Math.round(dp), getColor(R.color.starling_accent));
         address.setBackground(box);
-        address.setTextColor(0xFFFFFFFF);
-        address.setHintTextColor(0xFF8A8F98);
+        address.setTextColor(getColor(R.color.starling_ink));
+        address.setHintTextColor(getColor(R.color.starling_muted));
         address.setPadding(Math.round(12 * dp), Math.round(10 * dp), Math.round(12 * dp),
                 Math.round(10 * dp));
         address.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_DONE);
@@ -830,7 +830,7 @@ public class StarlingActivity extends NativeActivity {
 
         String warning = "WE TAKE NO RESPONSIBILITY FOR OTHER BUILD SERVERS";
         SpannableStringBuilder message = new SpannableStringBuilder(warning);
-        message.setSpan(new ForegroundColorSpan(0xFFFF5252), 0, warning.length(),
+        message.setSpan(new ForegroundColorSpan(getColor(R.color.starling_danger)), 0, warning.length(),
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         message.setSpan(new RelativeSizeSpan(1.3f), 0, warning.length(),
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -840,7 +840,7 @@ public class StarlingActivity extends NativeActivity {
                 + "access, including your worlds and your signed-in account. Only use a server you "
                 + "run yourself or fully trust. Your native mods are the only files sent to it.");
 
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(this, R.style.Starling_Alert)
                 .setTitle("Build server")
                 .setMessage(message)
                 .setView(frame)

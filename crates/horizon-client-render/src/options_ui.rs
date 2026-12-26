@@ -343,6 +343,7 @@ impl Opt {
             Opt::PadInvertX => "horizon.options.invert_x",
             Opt::PadInvertY => "horizon.options.invert_y",
             Opt::PadToggleSneak => "horizon.options.sneak_button",
+            Opt::PadReachAround => "horizon.options.reach_around",
             Opt::PadServerStick => "horizon.options.server_stick",
             Opt::PadStickPrompt => "horizon.options.stick_prompt",
             Opt::PadMoveDeadzone => "horizon.options.move_deadzone",
@@ -494,6 +495,7 @@ impl Opt {
             Opt::BiomeBlend => Some(7),
             Opt::Preset => Some(3),
             Opt::Mipmaps => Some(4),
+            Opt::MaxAnisotropy => Some(2),
             Opt::WeatherRadius => Some(7),
             Opt::ChunkFade => Some(40),
             Opt::MenuBlur => Some(10),
@@ -995,6 +997,7 @@ impl Opt {
             Opt::PadInvertY => on_off(s.controller.invert_y),
             Opt::PadServerStick => tr(&s.controller.server_stick.lang_key()),
             Opt::PadStickPrompt => on_off(s.controller.stick_prompt),
+            Opt::PadReachAround => on_off(s.controller.reach_around),
             Opt::PadToggleSneak => tr(if s.controller.toggle_sneak {
                 "options.key.toggle"
             } else {
@@ -1347,6 +1350,7 @@ impl Opt {
             Opt::PadInvertX => s.controller.invert_x = !s.controller.invert_x,
             Opt::PadInvertY => s.controller.invert_y = !s.controller.invert_y,
             Opt::PadToggleSneak => s.controller.toggle_sneak = !s.controller.toggle_sneak,
+            Opt::PadReachAround => s.controller.reach_around = !s.controller.reach_around,
             Opt::PadServerStick => s.controller.server_stick = s.controller.server_stick.next(),
             Opt::PadStickPrompt => s.controller.stick_prompt = !s.controller.stick_prompt,
             Opt::PadLightbar => {
@@ -1479,16 +1483,130 @@ fn set_filtering(s: &mut Settings, anisotropy_bit: i32, filtering: i32) {
 /// a function it hooks.
 const ON_A_PHONE: bool = cfg!(target_os = "android");
 
-/// The Options page's entries, with Diagnostics on a phone. Apart from `OptionsUi::layout`:
-/// horizon-mixins refuses to hook a function with a `#[cfg]` in it (E_UNSUPPORTED_CFG).
-fn with_diagnostics<const N: usize>(
-    entries: [(&'static str, Option<Page>); N],
-) -> Vec<(&'static str, Option<Page>)> {
-    let mut all = Vec::from(entries);
-    if ON_A_PHONE {
-        all.push(("starling.diagnostics.title", Some(Page::Diagnostics)));
+/// Where Options has the resource packs and the mods, for messages that say so.
+pub const PACKS_MENU: &str = if ON_A_PHONE {
+    "Options > Packs & Mods"
+} else {
+    "Options"
+};
+/// The same for the shader packs.
+pub const SHADERS_MENU: &str = if ON_A_PHONE {
+    "Options > Video & Graphics > Shader Packs"
+} else {
+    "Video Settings > Shader Pack"
+};
+/// A phone's Options page (`OptionsUi::phone_menu`): each setting has one home under these.
+/// Language and resource packs are the whole process's, so another splitscreen player has the
+/// pages without them.
+const PHONE_MENU: [(&str, Page); 10] = [
+    ("cavernds.menu.graphics", Page::Graphics),
+    ("cavernds.menu.dual_screen", Page::Horizon),
+    ("cavernds.menu.controls", Page::Controls),
+    ("cavernds.menu.sound", Page::Sound),
+    ("cavernds.menu.gameplay", Page::Extras),
+    ("cavernds.menu.packs_mods", Page::PacksMods),
+    ("cavernds.menu.accessibility", Page::Accessibility),
+    ("cavernds.menu.chat_online", Page::Chat),
+    ("cavernds.menu.skin", Page::Skin),
+    ("cavernds.menu.support", Page::Support),
+];
+/// A page's name in that menu, where it isn't the desktop's.
+fn phone_title(page: Page) -> Option<&'static str> {
+    PHONE_MENU
+        .iter()
+        .find(|(_, p)| *p == page)
+        .map(|(key, _)| *key)
+}
+/// What that menu says a page holds.
+fn phone_about(page: Page) -> Option<&'static str> {
+    Some(match page {
+        Page::Graphics => "cavernds.menu.graphics.tooltip",
+        Page::Horizon => "cavernds.menu.dual_screen.tooltip",
+        Page::Controls => "cavernds.menu.controls.tooltip",
+        Page::Sound => "cavernds.menu.sound.tooltip",
+        Page::Extras => "cavernds.menu.gameplay.tooltip",
+        Page::PacksMods => "cavernds.menu.packs_mods.tooltip",
+        Page::Accessibility => "cavernds.menu.accessibility.tooltip",
+        Page::Chat => "cavernds.menu.chat_online.tooltip",
+        Page::Skin => "cavernds.menu.skin.tooltip",
+        Page::Support => "cavernds.menu.support.tooltip",
+        _ => return None,
+    })
+}
+/// The controller's actions as its binds page lists them: a phone's under headings, each with the
+/// heading's language key; the desktop's in the table's order, with none.
+fn pad_bind_order(phone: bool) -> Vec<(&'static str, &'static str)> {
+    let all = gamepad::ACTIONS.iter().map(|(action, _)| *action);
+    if !phone {
+        return all.map(|action| ("", action)).collect();
     }
-    all
+    let group = |action: &str| match action {
+        "key.jump" | "key.sneak" | "key.sprint" => 0,
+        "key.attack" | "key.use" | "key.pickItem" => 1,
+        "key.inventory" | "key.drop" | "key.swapOffhand" => 2,
+        gamepad::CRAFTING | gamepad::HOTBAR_PREVIOUS | gamepad::HOTBAR_NEXT => 2,
+        gamepad::QUICK_WHEEL | "key.quickActions" => 3,
+        "key.chat" | "key.command" | "key.playerlist" | "key.advancements" => 3,
+        _ => 4,
+    };
+    let names = [
+        "key.category.minecraft.movement",
+        "key.category.minecraft.gameplay",
+        "key.category.minecraft.inventory",
+        "cavernds.binds.menus",
+        "cavernds.binds.view",
+    ];
+    let mut order: Vec<_> = all.map(|action| (group(action), action)).collect();
+    order.sort_by_key(|(group, _)| *group);
+    order
+        .into_iter()
+        .map(|(group, action)| (names[group], action))
+        .collect()
+}
+/// Whether an option does something on a phone: not one no system reads yet, a window's, a
+/// computer keyboard's way to quit, nor the narrator, which has no Android voice.
+fn works_on_a_phone(opt: Opt) -> bool {
+    opt.available()
+        && !matches!(
+            opt,
+            Opt::Fullscreen | Opt::QuitShortcuts | Opt::Narrator | Opt::NarratorHotkey
+        )
+}
+/// `rows` without the options that do nothing on a phone, nor the headings they leave empty.
+fn phone_rows(rows: Vec<Row>) -> Vec<Row> {
+    let mut out = Vec::new();
+    let mut run: Vec<Opt> = Vec::new();
+    // A heading whose options were all taken away; one with none to begin with is a message.
+    let mut emptied = false;
+    for row in rows {
+        match row {
+            Row::Pair(a, b) => {
+                let both = [Some(a), b].into_iter().flatten();
+                let kept: Vec<Opt> = both.filter(|o| works_on_a_phone(*o)).collect();
+                emptied |= kept.is_empty();
+                run.extend(kept);
+                continue;
+            }
+            Row::Big(opt) if !works_on_a_phone(opt) => {
+                emptied = true;
+                continue;
+            }
+            _ => {}
+        }
+        out.extend(pairs(&std::mem::take(&mut run)));
+        if matches!(row, Row::Header(_)) {
+            if emptied && matches!(out.last(), Some(Row::Header(_))) {
+                out.pop();
+            }
+            emptied = false;
+        }
+        out.push(row);
+    }
+    out.extend(pairs(&run));
+    if emptied && matches!(out.last(), Some(Row::Header(_))) {
+        out.pop();
+    }
+    out
 }
 
 /// The catalog's shelf for a page with a footer that has a Catalog button. The Resource Packs page
@@ -1787,6 +1905,10 @@ pub enum Page {
     /// The built-in music tracks, by situation: play one, turn any off
     /// (vanilla's `minecraft:audio/background_music` pools).
     Music,
+    /// A phone's Packs & Mods: resource packs and mods.
+    PacksMods,
+    /// A phone's About & Support: updates, diagnostics and credits.
+    Support,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
@@ -1887,6 +2009,13 @@ pub enum Act {
     PlayMusicTrack(String, String),
     /// The Music page: turn this track off, or back on.
     MusicTrackOn(String, bool),
+    /// A result of the search on a phone's Options page: the pages to it, the graphics screen's
+    /// tab, and the row to stop at (none: the page itself).
+    Found {
+        path: Vec<Page>,
+        tab: Option<crate::graphics_ui::Page>,
+        row: Option<String>,
+    },
 }
 enum WKind {
     Button {
@@ -2118,6 +2247,12 @@ fn slider_unsnapped(opt: Opt, held: bool, moved: Instant) -> bool {
 }
 pub struct OptionsUi {
     pub stack: Vec<Page>,
+    /// The phone's menu (`PHONE_MENU`) in place of the desktop's (`set_phone_menu`).
+    phone_menu: bool,
+    /// What the Options page's search found, for the text it was asked with.
+    found: Option<(String, Vec<ShulkdsOptRow>, Vec<Act>)>,
+    /// The row a search result leads to, until the bottom screen has it in view.
+    reveal: Option<String>,
     scroll: f32,
     pub(crate) dragging: Option<Opt>,
     /// The shader pack option whose slider is held, and the handle's own position: it follows
@@ -2269,6 +2404,9 @@ impl Default for OptionsUi {
         custom_send.focused = false;
         Self {
             stack: vec![Page::Main],
+            phone_menu: ON_A_PHONE,
+            found: None,
+            reveal: None,
             scroll: 0.0,
             dragging: None,
             shader_dragging: None,
@@ -2817,9 +2955,22 @@ impl OptionsUi {
         let label = format!("{}: {}", item.caption_text(), item.value(&s.extras));
         button(0.0, 0.0, 150.0, Text::literal(label), Act::Extra(item))
     }
+    /// Whether this page's search looks through every page: a phone's Options.
+    fn searches_everything(&self) -> bool {
+        self.phone_menu && self.page() == Page::Main
+    }
+    /// A phone's pages share one search box, and its text is for the page it was typed on.
+    fn leave_search(&mut self) {
+        if self.phone_menu {
+            self.settings_search.set_value("");
+            self.settings_search.focused = false;
+            self.found = None;
+        }
+    }
     fn settings_search_active(&self) -> bool {
         self.settings_search.focused
-            && matches!(self.page(), Page::Video | Page::Controls | Page::KeyBinds)
+            && (matches!(self.page(), Page::Video | Page::Controls | Page::KeyBinds)
+                || self.searches_everything())
     }
     /// Whether a text field shown now has the focus: the language and settings searches, the
     /// pack search, or Skin Customization's name.
@@ -3150,6 +3301,7 @@ impl OptionsUi {
         self.selected_key = None;
     }
     fn push(&mut self, page: Page) {
+        self.leave_search();
         self.stack.push(page);
         self.scroll = 0.0;
         self.scrollbar_drag_y = None;
@@ -3200,6 +3352,11 @@ impl OptionsUi {
                     self.calibration = Some(crate::hdr_calibration::Calibration::new(s));
                     self.push(Page::HdrCalibration);
                 }
+                Action::ShaderPacks => {
+                    events.push(Event::ListShaderPacks);
+                    self.refresh_shader_profiles(s);
+                    self.push(Page::ShaderPacks);
+                }
                 Action::Done => events.extend(self.back(s)),
             }
         }
@@ -3222,8 +3379,25 @@ impl OptionsUi {
         let page = s.shader_packs.get(pack)?.pages.get(usize::from(at))?;
         Some(Text::literal(&page.name))
     }
+    /// Whether the menu is a phone's (`PHONE_MENU`).
+    pub fn phone_menu(&self) -> bool {
+        self.phone_menu
+    }
+    /// The phone's menu or the desktop's, whatever this is built for.
+    pub fn set_phone_menu(&mut self, phone: bool) {
+        self.phone_menu = phone;
+        self.graphics.phone = phone;
+    }
+    /// `page`'s title in this menu.
+    fn title_here(&self, page: Page) -> &'static str {
+        phone_title(page)
+            .filter(|_| self.phone_menu)
+            .unwrap_or(Self::title(page))
+    }
     fn title(page: Page) -> &'static str {
         match page {
+            Page::PacksMods => "cavernds.menu.packs_mods",
+            Page::Support => "cavernds.menu.support",
             Page::Diagnostics => "starling.diagnostics.title",
             Page::Main => "options.title",
             Page::Video => "options.videoTitle",
@@ -3291,6 +3465,17 @@ impl OptionsUi {
                         .filter(|opt| matches(*opt))
                         .collect::<Vec<_>>(),
                 ),
+                // A phone's page can be left another way: its buttons are searched too.
+                Row::Buttons(a, b) if self.phone_menu => {
+                    let mut kept = [Some(a), b].into_iter().flatten().filter(|wd| {
+                        matches!(&wd.kind, WKind::Button { label, .. }
+                            if label.plain().to_lowercase().contains(&query))
+                    });
+                    match kept.next() {
+                        Some(first) => vec![Row::Buttons(first, kept.next())],
+                        None => Vec::new(),
+                    }
+                }
                 // Keep navigation available regardless of the query.
                 Row::Buttons(a, b) => {
                     filtered.push(Row::Buttons(a, b));
@@ -3305,6 +3490,9 @@ impl OptionsUi {
                 }
                 filtered.extend(visible);
             }
+        }
+        if filtered.is_empty() {
+            filtered.push(Row::Note(lang::get("cavernds.search.none")));
         }
         filtered
     }
@@ -3346,8 +3534,151 @@ impl OptionsUi {
         rows
     }
 
+    /// `list_rows`, without what does nothing on a phone.
+    fn shown_rows(&self, s: &Settings) -> Vec<Row> {
+        let rows = self.list_rows(s);
+        if self.phone_menu {
+            phone_rows(rows)
+        } else {
+            rows
+        }
+    }
+    /// The phone's own pages, and those it holds other settings on than the desktop.
+    fn phone_page(&self, s: &Settings) -> Option<Vec<Row>> {
+        use crate::extras::Item;
+        let open = |key: &str, page: Page| button(0.0, 0.0, 150.0, tr(key), Act::Push(page));
+        let extra = |item: Item| self.extra_button(s, item);
+        let wide = |key: &str, act: Act| button(0.0, 0.0, 310.0, tr(key), act);
+        Some(match self.page() {
+            Page::Horizon => vec![
+                Row::Buttons(
+                    extra(Item::ShulkdsHotbar),
+                    Some(extra(Item::ShulkdsHotbarDragOnly)),
+                ),
+                Row::Buttons(
+                    extra(Item::ShulkdsBackdrop),
+                    Some(extra(Item::ShulkdsPanorama)),
+                ),
+                Row::Buttons(
+                    extra(Item::ShulkdsDarkMode),
+                    Some(extra(Item::ShulkdsLidSleep)),
+                ),
+                Row::Header("cavernds.menu.dual_screen.quick"),
+                Row::Buttons(
+                    extra(Item::QuickButton(0)),
+                    Some(extra(Item::QuickButton(1))),
+                ),
+                Row::Buttons(
+                    extra(Item::QuickButton(2)),
+                    Some(extra(Item::QuickButton(3))),
+                ),
+                Row::Buttons(
+                    extra(Item::QuickButton(4)),
+                    Some(extra(Item::QuickButton(5))),
+                ),
+            ],
+            Page::PacksMods => {
+                let mods = open("horizon.pages.open.mods", Page::Mods);
+                vec![if self.split_guest {
+                    Row::Buttons(mods, None)
+                } else {
+                    Row::Buttons(open("options.resourcepack", Page::Packs), Some(mods))
+                }]
+            }
+            Page::Support => {
+                let check = button(
+                    0.0,
+                    0.0,
+                    150.0,
+                    tr("horizon.shulkds.check_updates"),
+                    Act::CheckUpdates,
+                );
+                vec![
+                    Row::Buttons(
+                        extra(Item::ShulkdsAutoUpdates),
+                        Some(if self.in_world {
+                            inactive(check)
+                        } else {
+                            check
+                        }),
+                    ),
+                    Row::Buttons(
+                        open("starling.diagnostics.title", Page::Diagnostics),
+                        Some(open("options.credits_and_attribution", Page::Credits)),
+                    ),
+                ]
+            }
+            Page::Accessibility => {
+                let mut rows = Vec::new();
+                if !self.split_guest {
+                    rows.push(Row::Buttons(open("options.language", Page::Language), None));
+                }
+                // Subtitles are on Sound, how the chat looks is on Chat & Online, and the menu
+                // blur and the view bobbing are on Video & Graphics.
+                let opts: Vec<Opt> = ACCESSIBILITY_OPTIONS[1..]
+                    .iter()
+                    .copied()
+                    .filter(|o| {
+                        !matches!(
+                            o,
+                            Opt::ShowSubtitles
+                                | Opt::MenuBlur
+                                | Opt::ChatOpacity
+                                | Opt::ChatLineSpacing
+                                | Opt::ViewBobbing
+                        )
+                    })
+                    .collect();
+                rows.extend(pairs(&opts));
+                rows
+            }
+            Page::Chat => {
+                let mut rows = Vec::new();
+                if self.in_world {
+                    rows.push(Row::Buttons(
+                        wide("horizon.shulkds.play_with_friends", Act::OpenFriends),
+                        None,
+                    ));
+                }
+                rows.push(Row::Header("options.chat.title"));
+                rows.extend(pairs(&[
+                    Opt::ChatVisibility,
+                    Opt::ChatColors,
+                    Opt::ChatLinks,
+                    Opt::ChatLinksPrompt,
+                    Opt::ChatOpacity,
+                    Opt::ChatScale,
+                    Opt::ChatLineSpacing,
+                    Opt::ChatDelay,
+                    Opt::ChatWidth,
+                    Opt::ChatHeightFocused,
+                    Opt::ChatHeightUnfocused,
+                    Opt::AutoSuggestions,
+                    Opt::HideMatchedNames,
+                    Opt::ReducedDebugInfo,
+                    Opt::OnlySecureChat,
+                    Opt::SaveChatDrafts,
+                ]));
+                rows.push(Row::Header("options.online.friends.header"));
+                rows.extend(pairs(&[Opt::InGameNotification, Opt::SharePresence]));
+                rows.push(Row::Header("options.online.servers.header"));
+                rows.push(Row::Big(Opt::AllowServerListing));
+                rows.push(Row::Header("options.online.realms.header"));
+                rows.push(Row::Big(Opt::RealmsNotifications));
+                rows
+            }
+            _ => return None,
+        })
+    }
+
     fn list_rows(&self, s: &Settings) -> Vec<Row> {
+        if self.phone_menu
+            && let Some(rows) = self.phone_page(s)
+        {
+            return rows;
+        }
         match self.page() {
+            Page::PacksMods | Page::Support => self.phone_page(s).unwrap_or_default(),
             Page::Diagnostics => {
                 let mut rows = vec![
                     Row::Note(lang::get("starling.diagnostics.notice")),
@@ -3430,7 +3761,12 @@ impl OptionsUi {
                     );
                     section.clear();
                 };
-                for row in crate::extras::rows() {
+                let items = if self.phone_menu {
+                    crate::extras::phone_rows()
+                } else {
+                    crate::extras::rows()
+                };
+                for row in items {
                     match row {
                         Err(header) => {
                             flush(&mut rows, &mut section);
@@ -3440,6 +3776,28 @@ impl OptionsUi {
                     }
                 }
                 flush(&mut rows, &mut section);
+                if self.phone_menu {
+                    let open =
+                        |key: &str, page: Page| button(0.0, 0.0, 150.0, tr(key), Act::Push(page));
+                    let split = if self.split_guest {
+                        Page::SplitProfiles
+                    } else {
+                        Page::SplitSetup
+                    };
+                    let no_ai = self.extra_button(s, crate::extras::Item::NoAi);
+                    rows.push(Row::Header("cavernds.menu.gameplay.more"));
+                    rows.push(Row::Buttons(
+                        open("horizon.pages.open.split_setup", split),
+                        Some(no_ai),
+                    ));
+                    // No AI hides the AI Agent page and everything AI.
+                    if !s.extras.no_ai {
+                        rows.push(Row::Buttons(
+                            open("horizon.pages.open.agent", Page::Agent),
+                            None,
+                        ));
+                    }
+                }
                 rows
             }
             Page::Horizon => {
@@ -3582,10 +3940,13 @@ impl OptionsUi {
                         Act::ExportRepro,
                     )),
                 ));
-                rows.push(Row::Buttons(
-                    self.extra_button(s, crate::extras::Item::ReproKeys),
-                    None,
-                ));
+                // F3 shortcuts: a phone has the two buttons above.
+                if !self.phone_menu {
+                    rows.push(Row::Buttons(
+                        self.extra_button(s, crate::extras::Item::ReproKeys),
+                        None,
+                    ));
+                }
                 rows.extend(self.agent_status.iter().cloned().map(Row::Note));
                 rows
             }
@@ -3795,7 +4156,7 @@ impl OptionsUi {
                 rows.push(Row::Big(Opt::SoundDevice));
                 // Horizon's music page (an extra): the built-in tracks, by
                 // situation, once it is on in Horizon Extras.
-                if s.extras.music_page {
+                if s.extras.music_page || self.phone_menu {
                     rows.push(Row::Buttons(
                         button(
                             0.0,
@@ -3850,43 +4211,32 @@ impl OptionsUi {
                 rows
             }
             Page::Controls => {
-                let android = cfg!(target_os = "android");
+                let android = self.phone_menu;
                 let mut rows = Vec::new();
+                let open =
+                    |key: &str, page: Page| button(0.0, 0.0, 150.0, tr(key), Act::Push(page));
+                let keyboard = Row::Buttons(
+                    open("controls.keybinds", Page::KeyBinds),
+                    Some(open("options.mouse_settings", Page::Mouse)),
+                );
                 if android {
-                    rows.push(Row::Big(Opt::AndroidInputSelection));
-                    rows.push(Row::Buttons(
-                        button(
-                            0.,
-                            0.,
-                            150.,
-                            Text::literal("Touch Controls..."),
-                            Act::Push(Page::Touch),
+                    // By device, the handheld's own first.
+                    rows.extend([
+                        Row::Header("cavernds.controls.controller"),
+                        Row::Buttons(
+                            open("horizon.pages.open.controller", Page::Controller),
+                            Some(open("horizon.pages.open.controller_binds", Page::PadBinds)),
                         ),
-                        Some(button(
-                            0.,
-                            0.,
-                            150.,
-                            tr("horizon.pages.open.controller"),
-                            Act::Push(Page::Controller),
-                        )),
-                    ));
+                        Row::Header("cavernds.controls.touch"),
+                        Row::Big(Opt::AndroidInputSelection),
+                        Row::Buttons(open("cavernds.controls.open.touch", Page::Touch), None),
+                        Row::Header("cavernds.controls.keyboard"),
+                        keyboard,
+                        Row::Header("key.category.minecraft.movement"),
+                    ]);
+                } else {
+                    rows.push(keyboard);
                 }
-                rows.push(Row::Buttons(
-                    button(
-                        0.,
-                        0.,
-                        150.,
-                        tr("controls.keybinds"),
-                        Act::Push(Page::KeyBinds),
-                    ),
-                    Some(button(
-                        0.,
-                        0.,
-                        150.,
-                        tr("options.mouse_settings"),
-                        Act::Push(Page::Mouse),
-                    )),
-                ));
                 if !android {
                     rows.push(Row::Buttons(
                         button(
@@ -3953,10 +4303,11 @@ impl OptionsUi {
                     Opt::TouchButtonScale,
                     Opt::TouchCircleSize,
                     Opt::TouchAttackSide,
-                    Opt::GuiScale,
-                    Opt::TouchLeftHand,
-                    Opt::TouchSwapJumpSneak,
                 ]));
+                // A phone's menu has it on Video & Graphics only.
+                let mut hand = vec![Opt::GuiScale, Opt::TouchLeftHand, Opt::TouchSwapJumpSneak];
+                hand.retain(|o| !self.phone_menu || *o != Opt::GuiScale);
+                rows.extend(pairs(&hand));
                 rows.push(Row::Header("Joystick, Actions & Gyroscope"));
                 rows.extend(pairs(&[
                     Opt::TouchAnalog,
@@ -3975,7 +4326,7 @@ impl OptionsUi {
                         0.0,
                         0.0,
                         310.0,
-                        Text::literal("Customize Touch & GoyControl Layout..."),
+                        Text::literal("Customize Touch Layout..."),
                         Act::TouchLayout,
                     ),
                     None,
@@ -3983,33 +4334,38 @@ impl OptionsUi {
                 self.filter_option_rows(rows)
             }
             Page::Controller => {
-                let mut rows = vec![Row::Buttons(
-                    button(
-                        0.0,
-                        0.0,
-                        310.0,
-                        tr("horizon.pages.open.controller_binds"),
-                        Act::Push(Page::PadBinds),
-                    ),
-                    None,
-                )];
+                // A phone's Controls page has the binds beside this page.
+                let mut rows = Vec::new();
+                if !self.phone_menu {
+                    rows.push(Row::Buttons(
+                        button(
+                            0.0,
+                            0.0,
+                            310.0,
+                            tr("horizon.pages.open.controller_binds"),
+                            Act::Push(Page::PadBinds),
+                        ),
+                        None,
+                    ));
+                }
                 // A phone reads its controllers through Android (game/pad/android.rs): the
                 // DualSense's own output (its triggers and lightbar) and Steam's keyboard are
                 // the computer's only.
-                let opts: &[Opt] = if cfg!(target_os = "android") {
+                let opts: &[Opt] = if self.phone_menu {
                     &[
                         Opt::PadEnabled,
                         Opt::PadVibration,
                         Opt::PadLookSensitivity,
                         Opt::PadToggleSneak,
-                        Opt::PadServerStick,
-                        Opt::PadStickPrompt,
+                        Opt::PadReachAround,
                         Opt::PadInvertX,
                         Opt::PadInvertY,
                         Opt::PadMoveDeadzone,
                         Opt::PadLookDeadzone,
                         Opt::PadGlyphs,
                         Opt::PadMenuNav,
+                        Opt::PadServerStick,
+                        Opt::PadStickPrompt,
                     ]
                 } else {
                     &[
@@ -4515,15 +4871,17 @@ impl OptionsUi {
                     list: false,
                     row: 0,
                 });
-                out.push(option_widget(s, Opt::Fov, cx - 154.0, 29.0, 150.0));
-                out.push(button(
-                    cx + 4.0,
-                    29.0,
-                    150.0,
-                    tr("horizon.pages.open.horizon_settings"),
-                    Act::Push(Page::Horizon),
-                ));
-                let entries = [
+                if !self.phone_menu {
+                    out.push(option_widget(s, Opt::Fov, cx - 154.0, 29.0, 150.0));
+                    out.push(button(
+                        cx + 4.0,
+                        29.0,
+                        150.0,
+                        tr("horizon.pages.open.horizon_settings"),
+                        Act::Push(Page::Horizon),
+                    ));
+                }
+                let entries = vec![
                     // Online first (right below FOV), then vanilla categories.
                     ("options.online", Some(Page::Online)),
                     // Everywhere for the layers and Main Hand; `skin_page` adds the name and skin.
@@ -4547,7 +4905,11 @@ impl OptionsUi {
                     ("horizon.pages.open.mods", Some(Page::Mods)),
                     ("options.credits_and_attribution", Some(Page::Credits)),
                 ];
-                let entries = with_diagnostics(entries);
+                let entries = if self.phone_menu {
+                    PHONE_MENU.map(|(key, page)| (key, Some(page))).to_vec()
+                } else {
+                    entries
+                };
                 let rows = entries.len().div_ceil(2) as f32;
                 let gy = (61.0 + 30.0f32).min(h - 33.0 - rows * 24.0);
                 for (i, (key, page)) in entries.iter().enumerate() {
@@ -4619,6 +4981,10 @@ impl OptionsUi {
                 .into_iter()
                 .enumerate()
                 {
+                    // A phone's menu leaves out buttons that open nothing.
+                    if self.phone_menu {
+                        break;
+                    }
                     let y = y + 28.0 * (i + 1) as f32;
                     out.push(inactive(button(x, y, 210.0, tr(key), Act::None)));
                 }
@@ -4859,7 +5225,31 @@ impl OptionsUi {
                 let list_start = out.len();
                 let mut y = top + 2.0 - self.scroll;
                 let pad = &s.controller;
-                for (action, _) in gamepad::ACTIONS {
+                let mut last_group = "";
+                for (group, action) in pad_bind_order(self.phone_menu) {
+                    if group != last_group {
+                        last_group = group;
+                        rows.begin(&out, y);
+                        out.push(Widget {
+                            x: 0.0,
+                            y: y + 7.0,
+                            w,
+                            h: 9.0,
+                            kind: WKind::Text {
+                                text: tr(group).with_style(&Style {
+                                    bold: Some(true),
+                                    underlined: Some(true),
+                                    ..Style::default()
+                                }),
+                                color: u32::MAX,
+                                centered: true,
+                            },
+                            list: false,
+                            row: 0,
+                        });
+                        y += 20.0;
+                        rows.end(&mut out, y);
+                    }
                     rows.begin(&out, y);
                     out.push(Widget {
                         x: row_left + 2.0,
@@ -4888,7 +5278,7 @@ impl OptionsUi {
                             .append(" ]")
                             .with_color(text::YELLOW);
                     }
-                    if self.selected_pad_action == Some(*action) {
+                    if self.selected_pad_action == Some(action) {
                         message = Text::literal("> ")
                             .append(message.with_style(&Style {
                                 underlined: Some(true),
@@ -5022,7 +5412,7 @@ impl OptionsUi {
                     h: 9.0,
                     kind: WKind::Text {
                         text: Self::pack_page_title(s, page)
-                            .unwrap_or_else(|| tr(Self::title(page))),
+                            .unwrap_or_else(|| tr(self.title_here(page))),
                         color: u32::MAX,
                         centered: true,
                     },
@@ -5031,7 +5421,7 @@ impl OptionsUi {
                 });
                 let list_start = out.len();
                 let mut y = top + 2.0 - self.scroll;
-                for row in self.list_rows(s) {
+                for row in self.shown_rows(s) {
                     rows.begin(&out, y);
                     match row {
                         Row::Header(key) => {
@@ -5361,7 +5751,7 @@ impl OptionsUi {
         crate::widgets::begin_screen(|| {
             crate::widgets::ScreenInfo::new(
                 format!("options/{page:?}"),
-                tr(Self::title(page)).plain(),
+                tr(self.title_here(page)).plain(),
             )
         });
         if self.page() == Page::HdrCalibration
@@ -6374,6 +6764,7 @@ impl OptionsUi {
             self.scroll = 0.0;
             return events;
         }
+        self.leave_search();
         let page = self.stack.pop().unwrap_or(Page::Main);
         self.scroll = 0.0;
         self.scrollbar_drag_y = None;
@@ -6951,6 +7342,8 @@ impl OptionsUi {
                     let mut events = vec![Event::ButtonClick];
                     let act = act.clone();
                     match act {
+                        // Only on the two-screen menu, which has its own focus.
+                        Act::Found { .. } => {}
                         Act::Push(p) => {
                             self.focus = None;
                             self.focus_from_keyboard = false;
@@ -7194,6 +7587,19 @@ impl OptionsUi {
                     events.push(Event::ListMusicTracks);
                 }
                 self.push(p)
+            }
+            Act::Found { path, tab, row } => {
+                // Left on the D-pad changes a value; a result has none to change.
+                if right {
+                    return true;
+                }
+                for page in path {
+                    self.run_act(s, atlas, Act::Push(page), false, framebuffer, events);
+                }
+                if let Some(tab) = tab {
+                    self.graphics.set_page(tab);
+                }
+                self.reveal = row;
             }
             Act::PickShaderPack(i) => {
                 let pick = match i {
@@ -7507,11 +7913,11 @@ impl OptionsUi {
             if p == active_page && Self::graphics_page(p).is_some() {
                 out.push(self.graphics.page().name().to_owned());
             } else {
-                out.push(Self::shulkds_page_title_for(s, p));
+                out.push(self.shulkds_page_title_for(s, p));
             }
         }
         if out.is_empty() {
-            out.push(Self::shulkds_page_title_for(s, Page::Main));
+            out.push(self.shulkds_page_title_for(s, Page::Main));
         }
         out
     }
@@ -7521,7 +7927,7 @@ impl OptionsUi {
         self.graphics.page() as u8
     }
 
-    pub fn shulkds_page_title_for(s: &Settings, page: Page) -> String {
+    pub fn shulkds_page_title_for(&self, s: &Settings, page: Page) -> String {
         if let Some(t) = Self::pack_page_title(s, page) {
             return t.plain();
         }
@@ -7529,7 +7935,7 @@ impl OptionsUi {
             Page::Graphics => return crate::graphics_ui::Page::General.name().to_owned(),
             Page::GraphicsAdvanced => return crate::graphics_ui::Page::Advanced.name().to_owned(),
             Page::GraphicsHdr => return crate::graphics_ui::Page::Hdr.name().to_owned(),
-            other => Self::title(other),
+            other => self.title_here(other),
         };
         tr(key).plain()
     }
@@ -7538,13 +7944,16 @@ impl OptionsUi {
         if Self::graphics_page(self.page()).is_some() {
             return self.graphics.page().name().to_owned();
         }
-        Self::shulkds_page_title_for(s, self.page())
+        self.shulkds_page_title_for(s, self.page())
     }
 
     pub fn shulkds_page_description(&self, s: &Settings) -> String {
         let page = self.page();
         if Self::graphics_page(page).is_some() {
             return self.graphics.page().about().to_owned();
+        }
+        if let Some(k) = phone_about(page).filter(|_| self.phone_menu) {
+            return tr(k).plain();
         }
         if let Some(k) = horizon_page_tooltip(page) {
             return tr(k).plain();
@@ -7554,20 +7963,16 @@ impl OptionsUi {
                 "Customize video, audio, controls, mods, and handheld dual-screen preferences."
             }
             Page::Video => "Tune render distance, FOV, clouds, brightness, and frame rate limits.",
-            Page::Sound => {
-                "Adjust master volume, music, sound effects, subtitles, and audio output."
-            }
+            Page::Sound => "Adjust master volume, music, sound effects, and subtitles.",
             Page::Controls => {
                 "Configure movement feel, mouse, touch, key binds, and controller options."
             }
             Page::KeyBinds => {
                 "Rebind keyboard and keypad actions. Conflicts appear highlighted below."
             }
-            Page::Mouse => "Adjust pointer sensitivity, raw input, and scroll behavior.",
+            Page::Mouse => "Adjust mouse and scroll sensitivity, and invert the mouse.",
             Page::Touch => "Configure mobile touch controls and custom button overlays.",
-            Page::Controller => {
-                "Tune thumbstick curves, vibration, deadzones, and handheld controls."
-            }
+            Page::Controller => "Tune look sensitivity, deadzones, vibration, and Reach-Around.",
             Page::PadBinds => "Rebind gamepad buttons and triggers to in-game actions.",
             Page::Chat => "Control chat visibility, text scale, opacity, and link behavior.",
             Page::Accessibility => {
@@ -7605,9 +8010,18 @@ impl OptionsUi {
             return Some(lang::get(k));
         }
         if let Some(a) = self.selected_pad_action {
-            return Some(a.to_owned());
+            return Some(lang::get(gamepad::action_caption(a)));
         }
         None
+    }
+
+    /// Takes the button off the focused Controller Binds row; false for any other row.
+    pub fn shulkds_unbind_pad(&mut self, s: &mut Settings, act: &Act) -> bool {
+        let Act::PadKey(action) = act else {
+            return false;
+        };
+        s.controller.bind(action, None);
+        true
     }
 
     pub fn shulkds_cancel_bind(&mut self) {
@@ -7617,17 +8031,18 @@ impl OptionsUi {
     }
 
     pub fn shulkds_search_supported(&self) -> bool {
-        matches!(
-            self.page(),
-            Page::Video
-                | Page::Controls
-                | Page::KeyBinds
-                | Page::Language
-                | Page::Packs
-                | Page::Graphics
-                | Page::GraphicsAdvanced
-                | Page::GraphicsHdr
-        )
+        self.searches_everything()
+            || matches!(
+                self.page(),
+                Page::Video
+                    | Page::Controls
+                    | Page::KeyBinds
+                    | Page::Language
+                    | Page::Packs
+                    | Page::Graphics
+                    | Page::GraphicsAdvanced
+                    | Page::GraphicsHdr
+            )
     }
 
     pub fn shulkds_search_value(&self) -> &str {
@@ -7749,6 +8164,33 @@ impl OptionsUi {
         }
     }
 
+    /// Puts the binding of a Key Binds or Controller Binds row back to its default; `None` for
+    /// any other row.
+    pub fn shulkds_reset_bind(&mut self, s: &mut Settings, act: &Act) -> Option<Vec<Event>> {
+        match act {
+            Act::Key(name) if name.starts_with("key.keypad.") => {
+                s.keypad.bindings.remove(*name);
+            }
+            Act::Key(name) => s.keys.set(name, KeyBinds::default_of(name)),
+            Act::PadKey(action) => s
+                .controller
+                .bind(action, gamepad::PadSettings::default_of(action)),
+            _ => return None,
+        }
+        Some(vec![Event::Changed])
+    }
+
+    /// The same for the binding that is waiting for a key or button, which stops waiting.
+    pub fn shulkds_reset_waiting_bind(&mut self, s: &mut Settings) -> Vec<Event> {
+        let act = match (self.page(), self.selected_key, self.selected_pad_action) {
+            (Page::KeyBinds, Some(name), _) => Act::Key(name),
+            (Page::PadBinds, _, Some(action)) => Act::PadKey(action),
+            _ => return Vec::new(),
+        };
+        self.shulkds_cancel_bind();
+        self.shulkds_reset_bind(s, &act).unwrap_or_default()
+    }
+
     pub fn shulkds_can_undo_graphics(&self) -> bool {
         Self::graphics_page(self.page()).is_some() && self.graphics.shulkds_can_undo()
     }
@@ -7756,6 +8198,135 @@ impl OptionsUi {
     pub fn shulkds_undo_graphics(&mut self, s: &mut Settings) -> Vec<Event> {
         let actions = self.graphics.shulkds_undo(s);
         self.graphics_events(s, actions)
+    }
+
+    /// The row a search result leads to, once.
+    pub fn shulkds_take_reveal(&mut self) -> Option<String> {
+        self.reveal.take()
+    }
+
+    /// Every setting and page whose name has `query` in it, under the page it is on; those that
+    /// only say it in their description when no name does. Lists that depend on what is
+    /// installed (packs, mods, tracks, languages) are left to their own pages.
+    fn search_everything(
+        &self,
+        s: &Settings,
+        atlas: &HudAtlas,
+        query: &str,
+    ) -> (Vec<ShulkdsOptRow>, Vec<Act>) {
+        let mut all: Vec<(String, ShulkdsOptRow, Act)> = Vec::new();
+        let mut seen: Vec<Page> = Vec::new();
+        let mut next = std::collections::VecDeque::from([vec![Page::Main]]);
+        while let Some(stack) = next.pop_front() {
+            let page = stack[stack.len() - 1];
+            if seen.contains(&page) {
+                continue;
+            }
+            seen.push(page);
+            if matches!(
+                page,
+                Page::Packs
+                    | Page::Mods
+                    | Page::ShaderPacks
+                    | Page::Music
+                    | Page::Language
+                    | Page::SplitSetup
+                    | Page::SplitProfiles
+            ) {
+                continue;
+            }
+            let tabs = if Self::graphics_page(page).is_some() {
+                crate::graphics_ui::Page::ALL.map(Some).to_vec()
+            } else {
+                vec![None]
+            };
+            for tab in tabs {
+                let mut ui = OptionsUi {
+                    stack: stack.clone(),
+                    in_world: self.in_world,
+                    split_guest: self.split_guest,
+                    skin_page: self.skin_page,
+                    pad_style: self.pad_style,
+                    minecart_improvements: self.minecart_improvements,
+                    ..Default::default()
+                };
+                ui.set_phone_menu(true);
+                let mut under = tr(self.title_here(page)).plain();
+                if let Some(tab) = tab {
+                    ui.graphics.set_page(tab);
+                    under = format!("{under}: {}", tab.name());
+                }
+                let model = ui.shulkds_page_model(s, atlas);
+                for row in model.rows {
+                    let act = match &row.kind {
+                        ShulkdsOptKind::Action { act_idx, .. }
+                        | ShulkdsOptKind::Toggle { act_idx, .. } => model.acts.get(*act_idx),
+                        ShulkdsOptKind::Slider { .. }
+                        | ShulkdsOptKind::GraphicsSlider { .. }
+                        | ShulkdsOptKind::GraphicsToggle { .. }
+                        | ShulkdsOptKind::GraphicsAction { .. } => None,
+                        _ => continue,
+                    };
+                    let mut path = stack[1..].to_vec();
+                    let found = if let Some(Act::Push(to)) = act {
+                        path.push(*to);
+                        let mut stack = stack.clone();
+                        stack.push(*to);
+                        next.push_back(stack);
+                        Act::Found {
+                            path,
+                            tab: None,
+                            row: None,
+                        }
+                    } else {
+                        Act::Found {
+                            path,
+                            tab,
+                            row: Some(row.label.clone()),
+                        }
+                    };
+                    all.push((under.clone(), row, found));
+                }
+            }
+        }
+        let has = |text: &str| text.to_lowercase().contains(query);
+        let by_name = all.iter().any(|(_, row, _)| has(&row.label));
+        let mut rows = Vec::new();
+        let mut acts = Vec::new();
+        let mut last = String::new();
+        for (under, row, act) in all {
+            if !has(if by_name { &row.label } else { &row.tooltip }) {
+                continue;
+            }
+            if under != last {
+                rows.push(ShulkdsOptRow::header(&under));
+                last = under;
+            }
+            let value = match row.kind {
+                ShulkdsOptKind::Action { value, .. } => value,
+                ShulkdsOptKind::Toggle { value_text, .. }
+                | ShulkdsOptKind::Slider { value_text, .. }
+                | ShulkdsOptKind::GraphicsSlider { value_text, .. }
+                | ShulkdsOptKind::GraphicsToggle { value_text, .. }
+                | ShulkdsOptKind::GraphicsAction { value_text, .. } => Some(value_text),
+                _ => None,
+            };
+            rows.push(ShulkdsOptRow {
+                active: true,
+                badge: None,
+                kind: ShulkdsOptKind::Action {
+                    act_idx: acts.len(),
+                    value: value.filter(|v| !v.is_empty()),
+                    has_submenu: true,
+                },
+                ..row
+            });
+            acts.push(act);
+        }
+        if rows.is_empty() {
+            rows.push(ShulkdsOptRow::note(&tr("cavernds.search.none").plain()));
+        }
+        (rows, acts)
     }
 
     /// Build the structured dual-screen options model for the current page.
@@ -7769,10 +8340,37 @@ impl OptionsUi {
         let can_back = self.stack.len() > 1;
         let is_root = page == Page::Main;
 
+        let everything = self.settings_search.value.trim().to_lowercase();
+        if self.searches_everything() && !everything.is_empty() {
+            if self
+                .found
+                .as_ref()
+                .is_none_or(|(asked, ..)| *asked != everything)
+            {
+                let (rows, acts) = self.search_everything(s, atlas, &everything);
+                self.found = Some((everything, rows, acts));
+            }
+            let (rows, acts) = self
+                .found
+                .as_ref()
+                .map(|(_, rows, acts)| (rows.clone(), acts.clone()))
+                .unwrap_or_default();
+            return ShulkdsPageModel {
+                page,
+                is_root: false,
+                title,
+                description,
+                breadcrumbs,
+                can_back,
+                rows,
+                acts,
+            };
+        }
+
         if Self::graphics_page(page).is_some() {
             let active_gp = self.graphics.page();
             let q = self.graphics.search.value.trim().to_lowercase();
-            for (gp, groups) in crate::graphics_ui::rows() {
+            for (gp, groups) in crate::graphics_ui::rows_for(self.phone_menu) {
                 if q.is_empty() && gp != active_gp {
                     continue;
                 }
@@ -7780,6 +8378,7 @@ impl OptionsUi {
                 for (group_name, settings) in groups {
                     let matched: Vec<_> = settings
                         .into_iter()
+                        .filter(|st| crate::graphics_ui::shown(st.item, s))
                         .filter(|st| {
                             if q.is_empty() {
                                 return true;
@@ -7969,9 +8568,7 @@ impl OptionsUi {
         let mut last_key_name: Option<String> = None;
         for wd in widgets {
             match &wd.kind {
-                WKind::Text {
-                    text, centered, ..
-                } => {
+                WKind::Text { text, centered, .. } => {
                     let plain = text.plain().trim().to_owned();
                     if plain.is_empty() || plain == title {
                         continue;
@@ -8062,15 +8659,20 @@ impl OptionsUi {
                     if matches!(act, Act::Done) && !wd.list {
                         continue;
                     }
-                    if matches!(act, Act::ResetKeys | Act::ResetPadKeys) && !wd.list {
-                        continue;
-                    }
-                    // Skip Reset buttons on individual keybind rows (handled by X / second tap? Keep concise).
+                    // X, or Default while a row waits for its key, resets one binding. Reset All
+                    // stays a row of its own, last, where the D-pad can reach it.
                     let is_reset_row = matches!(act, Act::ResetKey(_) | Act::ResetPadKey(_));
                     if is_reset_row {
                         continue;
                     }
-                    let tip = tooltip_text(s, &wd).map_or_else(String::new, |t| t.plain());
+                    let about = match act {
+                        Act::Push(p) if self.phone_menu => phone_about(*p),
+                        _ => None,
+                    };
+                    let tip = about
+                        .map(tr)
+                        .or_else(|| tooltip_text(s, &wd))
+                        .map_or_else(String::new, |t| t.plain());
                     let full = label.plain();
                     let (mut cap, mut val) = split_option_label(&full);
                     let mut icon = None;
@@ -8143,6 +8745,7 @@ impl OptionsUi {
                     let badge = match act {
                         Act::Cycle(Opt::GraphicsBackend) => Some("Restart"),
                         Act::Key(name) if !s.keys.conflicts(name).is_empty() => Some("Conflict"),
+                        Act::PadKey(action) if s.controller.conflicts(action) => Some("Conflict"),
                         _ => None,
                     };
                     rows.push(ShulkdsOptRow {
@@ -8451,7 +9054,7 @@ fn icon_for_page(page: Page) -> Option<&'static str> {
         Page::Font => "item/name_tag",
         Page::Chat => "item/paper",
         Page::Accessibility => "item/totem_of_undying",
-        Page::Packs => "item/chest_minecart",
+        Page::Packs | Page::PacksMods => "item/chest_minecart",
         Page::Mods | Page::NativeMod(_) => "item/command_block_minecart",
         Page::ShaderPacks | Page::ShaderOptions | Page::NativePackOptions(..) => {
             "item/glowstone_dust"
@@ -8459,7 +9062,7 @@ fn icon_for_page(page: Page) -> Option<&'static str> {
         Page::Horizon => "shulkds/icon_settings",
         Page::Extras => "item/nether_star",
         Page::Online => "item/ender_pearl",
-        Page::Credits => "item/enchanted_book",
+        Page::Credits | Page::Support => "item/enchanted_book",
         Page::Agent => "item/redstone",
         Page::Diagnostics => "item/clock_16",
         _ => return None,
@@ -10556,6 +11159,370 @@ mod tests {
         assert!(events.contains(&Event::Language("de_de".into())));
         assert!(events.contains(&Event::Close));
         assert_eq!(s.language, "de_de");
+    }
+
+    /// The rows of `page` in a phone's menu, as the bottom screen lists them.
+    fn phone_page_model(s: &Settings, page: Page, in_world: bool) -> ShulkdsPageModel {
+        let mut ui = OptionsUi::default();
+        ui.set_phone_menu(true);
+        ui.in_world = in_world;
+        if page != Page::Main {
+            ui.push(page);
+        }
+        ui.shulkds_page_model(s, &atlas())
+    }
+    /// Every page the phone's menu leads to, with its rows; the graphics screen with all its tabs.
+    fn phone_pages(s: &Settings) -> Vec<(Page, ShulkdsPageModel)> {
+        let mut found: Vec<(Page, ShulkdsPageModel)> = Vec::new();
+        let mut next = vec![Page::Main];
+        while let Some(page) = next.pop() {
+            if found.iter().any(|(p, _)| *p == page) {
+                continue;
+            }
+            let model = phone_page_model(s, page, true);
+            next.extend(model.acts.iter().filter_map(|a| match a {
+                Act::Push(p) => Some(*p),
+                _ => None,
+            }));
+            found.push((page, model));
+        }
+        found
+    }
+
+    #[test]
+    fn the_phone_menu_leads_to_each_page_from_one_place() {
+        let s = Settings::default();
+        let pages = phone_pages(&s);
+        let root = &pages.iter().find(|(p, _)| *p == Page::Main).unwrap().1;
+        assert!(root.is_root);
+        let to: Vec<Page> = root
+            .acts
+            .iter()
+            .filter_map(|a| match a {
+                Act::Push(p) => Some(*p),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(to, PHONE_MENU.map(|(_, p)| p));
+        assert_eq!(
+            root.rows.len(),
+            PHONE_MENU.len(),
+            "nothing but the ten tiles"
+        );
+        // Every page that is left is still reached, and from one page only.
+        for page in [
+            Page::Touch,
+            Page::Controller,
+            Page::KeyBinds,
+            Page::PadBinds,
+            Page::Mouse,
+            Page::Language,
+            Page::Packs,
+            Page::Mods,
+            Page::SplitSetup,
+            Page::Agent,
+            Page::Diagnostics,
+            Page::Credits,
+        ] {
+            let from: Vec<Page> = pages
+                .iter()
+                .filter(|(_, m)| m.acts.contains(&Act::Push(page)))
+                .map(|(p, _)| *p)
+                .collect();
+            assert_eq!(from.len(), 1, "{page:?} is on {from:?}");
+        }
+        // The pages the graphics screen and Chat & Online replace.
+        for page in [Page::Video, Page::GraphicsAdvanced, Page::Online] {
+            assert!(!pages.iter().any(|(p, _)| *p == page), "{page:?}");
+        }
+    }
+
+    #[test]
+    fn a_phone_setting_is_in_one_place_and_does_something() {
+        let s = Settings::default();
+        let mut opts: Vec<(Opt, Page)> = Vec::new();
+        let mut extras: Vec<(crate::extras::Item, Page)> = Vec::new();
+        for (page, model) in phone_pages(&s) {
+            for act in &model.acts {
+                match act {
+                    Act::Cycle(opt) => opts.push((*opt, page)),
+                    Act::Extra(item) => extras.push((*item, page)),
+                    _ => {}
+                }
+            }
+            for row in &model.rows {
+                if let ShulkdsOptKind::Slider { opt, .. } = &row.kind {
+                    opts.push((*opt, page));
+                }
+            }
+        }
+        for (_, groups) in crate::graphics_ui::rows_for(true) {
+            for row in groups.into_iter().flat_map(|(_, rows)| rows) {
+                assert!(row.item.shulkds_available(), "{:?}", row.item);
+                if let crate::graphics_ui::Item::Vanilla(opt) = row.item {
+                    opts.push((opt, Page::Graphics));
+                }
+            }
+        }
+        for (i, (opt, page)) in opts.iter().enumerate() {
+            assert!(works_on_a_phone(*opt), "{opt:?} on {page:?}");
+            if let Some((_, other)) = opts[..i].iter().find(|(o, _)| o == opt) {
+                panic!("{opt:?} is on {other:?} and {page:?}");
+            }
+        }
+        for (i, (item, page)) in extras.iter().enumerate() {
+            if let Some((_, other)) = extras[..i].iter().find(|(o, _)| o == item) {
+                panic!("{item:?} is on {other:?} and {page:?}");
+            }
+        }
+        // Nothing got lost: whatever the desktop's pages hold is somewhere here.
+        let mut desktop = OptionsUi::default();
+        desktop.set_phone_menu(false);
+        for page in [
+            Page::Video,
+            Page::Sound,
+            Page::Controls,
+            Page::Touch,
+            Page::Controller,
+            Page::Mouse,
+            Page::Chat,
+            Page::Online,
+            Page::Accessibility,
+            Page::Skin,
+        ] {
+            desktop.show(page);
+            for row in desktop.list_rows(&s) {
+                let on_row = match row {
+                    Row::Big(a) => vec![a],
+                    Row::Pair(a, b) => [Some(a), b].into_iter().flatten().collect(),
+                    _ => continue,
+                };
+                for opt in on_row.into_iter().filter(|o| works_on_a_phone(*o)) {
+                    // A phone's screen has no modes or window; the graphics screen has a preset
+                    // and a graphics API of its own; its controllers come through Android.
+                    if matches!(
+                        opt,
+                        Opt::ExclusiveMode
+                            | Opt::ExclusiveFullscreen
+                            | Opt::Preset
+                            | Opt::GraphicsBackend
+                            | Opt::PadAdaptiveTriggers
+                            | Opt::PadLightbar
+                            | Opt::PadKeyboard
+                            | Opt::OperatorItemsTab
+                    ) {
+                        continue;
+                    }
+                    assert!(opts.iter().any(|(o, _)| *o == opt), "{opt:?} of {page:?}");
+                }
+            }
+        }
+        for item in crate::extras::rows().into_iter().flatten() {
+            use crate::extras::Item;
+            if !matches!(
+                item,
+                Item::MouseTweaksWheel | Item::WheelCyclesSettings | Item::MusicPage
+            ) {
+                assert!(extras.iter().any(|(i, _)| *i == item), "{item:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn phone_pages_have_no_empty_headings_or_dead_buttons() {
+        let s = Settings::default();
+        for (page, model) in phone_pages(&s) {
+            let header = |r: &ShulkdsOptRow| matches!(r.kind, ShulkdsOptKind::Header);
+            // Two short notes read as headings on one; the other lists the packs, none here.
+            if matches!(page, Page::Diagnostics | Page::Packs) {
+                continue;
+            }
+            for pair in model.rows.windows(2) {
+                assert!(
+                    !(header(&pair[0]) && header(&pair[1])),
+                    "{page:?}: {:?} is empty",
+                    pair[0].label
+                );
+            }
+            assert!(!model.acts.contains(&Act::None), "{page:?}");
+        }
+        let online = phone_page_model(&s, Page::Chat, false);
+        assert!(!online.acts.contains(&Act::OpenFriends), "only in a world");
+    }
+
+    #[test]
+    fn phone_menu_texts_are_in_the_language_table() {
+        let s = Settings::default();
+        for code in [
+            "en_us", "de_de", "es_es", "fr_fr", "pl_pl", "pt_br", "ru_ru", "zh_cn",
+        ] {
+            let (names, missed) = lang::scoped(lang::Language::load(&[], code), || {
+                for (_, page) in PHONE_MENU {
+                    lang::get(phone_about(page).unwrap());
+                }
+                phone_page_model(&s, Page::Main, false)
+                    .rows
+                    .into_iter()
+                    .map(|r| r.label)
+                    .collect::<Vec<_>>()
+            });
+            assert!(
+                !missed.iter().any(|m| m.starts_with("cavernds.")),
+                "{code}: {missed:?}"
+            );
+            let english = names.contains(&"Video & Graphics".to_owned());
+            assert_eq!(english, code == "en_us", "{code}: {names:?}");
+        }
+    }
+
+    #[test]
+    fn one_search_finds_settings_on_every_page_and_opens_them() {
+        let english = lang::Language::load(&[], "en_us");
+        lang::scoped(english, search_everywhere);
+    }
+    fn search_everywhere() {
+        let atlas = atlas();
+        let mut s = Settings::default();
+        let mut ui = OptionsUi::default();
+        assert!(ui.phone_menu() || !ui.shulkds_search_supported());
+        ui.set_phone_menu(true);
+        assert!(ui.shulkds_search_supported());
+        ui.shulkds_set_search_focused(&atlas, true);
+        assert!(ui.text_focused());
+        let fb = [1920, 1080];
+        // A setting of each kind of page, by its name as that page has it.
+        for (query, page, label) in [
+            ("quick wheel", Page::PadBinds, Some("Quick Wheel")),
+            ("touch controls", Page::Touch, None),
+            ("fullbright", Page::Extras, Some("Fullbright")),
+            ("decorated pots", Page::Graphics, Some("Decorated Pots")),
+            ("quick button 3", Page::Horizon, Some("Quick Button 3")),
+        ] {
+            ui.stack = vec![Page::Main];
+            ui.settings_search.set_value(query);
+            let model = ui.shulkds_page_model(&s, &atlas);
+            let found = model.acts.iter().find_map(|act| match act {
+                Act::Found { path, row, .. } if path.last() == Some(&page) => {
+                    Some((act.clone(), row.clone()))
+                }
+                _ => None,
+            });
+            let (act, row) = found.unwrap_or_else(|| panic!("{query}: {:?}", model.rows));
+            assert!(!model.is_root);
+            ui.shulkds_activate_act(&mut s, &atlas, act.clone(), true, fb);
+            assert_eq!(ui.page(), Page::Main, "Left does nothing");
+            ui.shulkds_activate_act(&mut s, &atlas, act, false, fb);
+            assert_eq!(ui.page(), page);
+            assert_eq!(ui.shulkds_search_value(), "");
+            // The row it leads to is there, on the tab it opened.
+            let there = ui.shulkds_page_model(&s, &atlas);
+            assert_eq!(ui.shulkds_take_reveal(), row);
+            assert_eq!(row.as_deref(), label);
+            assert!(label.is_none_or(|l| there.rows.iter().any(|r| r.label == l)));
+            while ui.page() != Page::Main {
+                ui.back(&mut s);
+            }
+            assert!(ui.shulkds_page_model(&s, &atlas).is_root);
+        }
+        ui.settings_search.set_value("zzzz");
+        let none = ui.shulkds_page_model(&s, &atlas);
+        assert!(none.acts.is_empty() && none.rows.len() == 1);
+    }
+
+    #[test]
+    fn a_phones_page_search_drops_buttons_that_do_not_match() {
+        let s = Settings::default();
+        let english = lang::Language::load(&[], "en_us");
+        lang::scoped(english, || {
+            let mut ui = OptionsUi::default();
+            ui.set_phone_menu(true);
+            ui.push(Page::Controls);
+            ui.settings_search.set_value("touch");
+            let model = ui.shulkds_page_model(&s, &atlas());
+            assert!(model.acts.contains(&Act::Push(Page::Touch)));
+            assert!(!model.acts.contains(&Act::Push(Page::Mouse)));
+            ui.settings_search.set_value("zzzz");
+            let model = ui.shulkds_page_model(&s, &atlas());
+            assert!(model.acts.is_empty(), "{:?}", model.acts);
+            assert_eq!(model.rows.len(), 1);
+        });
+    }
+
+    #[test]
+    fn a_phone_groups_the_controller_binds_and_flags_shared_buttons() {
+        let mut order: Vec<&str> = pad_bind_order(true).iter().map(|b| b.1).collect();
+        let mut table: Vec<&str> = gamepad::ACTIONS.iter().map(|a| a.0).collect();
+        assert_eq!(pad_bind_order(false).iter().map(|b| b.1).collect::<Vec<_>>(), table);
+        order.sort_unstable();
+        table.sort_unstable();
+        assert_eq!(order, table);
+        let mut s = Settings::default();
+        let jump = s.controller.binding("key.jump");
+        s.controller.bind("key.drop", jump);
+        let model = phone_page_model(&s, Page::PadBinds, false);
+        let header = |r: &&ShulkdsOptRow| matches!(r.kind, ShulkdsOptKind::Header);
+        assert_eq!(model.rows.iter().filter(header).count(), 5);
+        let flagged = model.rows.iter().filter(|r| r.badge == Some("Conflict"));
+        assert_eq!(flagged.count(), 2);
+    }
+
+    #[test]
+    fn a_binding_resets_alone() {
+        let mut s = Settings::default();
+        let mut ui = OptionsUi::default();
+        ui.show(Page::KeyBinds);
+        s.keys.set("key.jump", "key.keyboard.j");
+        s.keys.set("key.sneak", "key.keyboard.k");
+        assert_eq!(
+            ui.shulkds_reset_bind(&mut s, &Act::Key("key.jump")),
+            Some(vec![Event::Changed])
+        );
+        assert_eq!(s.keys.get("key.jump"), KeyBinds::default_of("key.jump"));
+        assert_eq!(s.keys.get("key.sneak"), "key.keyboard.k");
+        ui.selected_key = Some("key.sneak");
+        assert_eq!(ui.shulkds_reset_waiting_bind(&mut s), vec![Event::Changed]);
+        assert_eq!(s.keys.get("key.sneak"), KeyBinds::default_of("key.sneak"));
+        assert_eq!(ui.selected_key, None);
+        assert_eq!(ui.shulkds_reset_bind(&mut s, &Act::Done), None);
+        // A controller's.
+        ui.show(Page::PadBinds);
+        let action = "key.jump";
+        s.controller.bind(action, None);
+        assert_eq!(s.controller.binding(action), None);
+        ui.shulkds_reset_bind(&mut s, &Act::PadKey(action));
+        assert_eq!(
+            s.controller.binding(action),
+            gamepad::PadSettings::default_of(action)
+        );
+    }
+
+    #[test]
+    fn the_shader_packs_open_from_the_phones_graphics_and_outlive_undo() {
+        use crate::graphics_ui::{H, Item};
+        let mut s = Settings::default();
+        let mut ui = OptionsUi::default();
+        ui.set_phone_menu(true);
+        ui.push(Page::Graphics);
+        ui.shulkds_page_model(&s, &atlas());
+        let fb = [1920, 1080];
+        ui.shulkds_activate_graphics(&mut s, Item::Vanilla(Opt::TextureFiltering), false, fb);
+        assert_ne!(
+            s.file.int("textureFiltering"),
+            Settings::default().file.int("textureFiltering")
+        );
+        assert_eq!(s.horizon.preset, Settings::default().horizon.preset);
+        let events = ui.shulkds_activate_graphics(&mut s, Item::Horizon(H::ShaderPacks), false, fb);
+        assert!(events.contains(&Event::ListShaderPacks));
+        assert_eq!(ui.page(), Page::ShaderPacks);
+        s.horizon.shader_pack = "pack.zip".into();
+        ui.back(&mut s);
+        assert_eq!(ui.page(), Page::Graphics);
+        ui.shulkds_undo_graphics(&mut s);
+        assert_eq!(s.horizon.shader_pack, "pack.zip");
+        assert_eq!(
+            s.file.int("textureFiltering"),
+            Settings::default().file.int("textureFiltering")
+        );
     }
 
     #[test]

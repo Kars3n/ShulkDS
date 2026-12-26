@@ -3,6 +3,7 @@
 // See THIRD_PARTY_NOTICES.md and LICENSE.
 //! Per-profile touch layouts. Coordinates are normalized; sizes are fractions
 //! of surface height, so a button stays square on wide phones and tablets.
+use horizon_theme::{DARK, abgr};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -191,13 +192,13 @@ impl Default for JoystickStyle {
     fn default() -> Self {
         Self {
             stick_stroke: 2.0,
-            stick_stroke_color: 0xFF9A7BFF,
-            stick_color: 0xFFD8CEFF,
+            stick_stroke_color: abgr(DARK.accent, 255),
+            stick_color: abgr(DARK.ink_soft, 255),
             stick_opacity: 0.90,
             stick_size: 0.42,
             base_stroke: 2.0,
-            base_stroke_color: 0xFF6B5B95,
-            base_color: 0xFF1A1726,
+            base_stroke_color: abgr(DARK.muted, 255),
+            base_color: abgr(DARK.surface, 255),
             base_opacity: 0.72,
             base_roundness: 50.0,
             move_area: JoystickMoveArea::FollowFinger,
@@ -252,10 +253,10 @@ fn default_roundness() -> f32 {
     10.0
 }
 fn default_stroke_color() -> u32 {
-    0xFF8A7AE6
+    abgr(DARK.accent, 255)
 }
 fn default_button_color() -> u32 {
-    0xFF1E1B2E
+    abgr(DARK.plate, 255)
 }
 fn default_shadow_size() -> f32 {
     0.0
@@ -264,16 +265,16 @@ fn default_shadow_color() -> u32 {
     0x96000000
 }
 fn default_click_color() -> u32 {
-    0xFF423675
+    abgr(DARK.rule, 255)
 }
 fn default_click_stroke() -> u32 {
-    0xFFD0BCFF
+    abgr(DARK.ink, 255)
 }
 fn default_toggle_color() -> u32 {
-    0xFF543B94
+    abgr(horizon_theme::LIGHT.accent, 255)
 }
 fn default_toggle_stroke() -> u32 {
-    0xFFEADDFF
+    abgr(horizon_theme::TORCH, 255)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -353,15 +354,15 @@ impl Placement {
             stroke_size: 1.6,
             stroke_margin: 0.0,
             stroke_roundness: 10.0,
-            stroke_color: 0xFF8A7AE6,
-            button_color: 0xFF1E1B2E,
+            stroke_color: default_stroke_color(),
+            button_color: default_button_color(),
             shadow_size: 0.0,
             shadow_color: 0x96000000,
             roundness: 10.0,
-            on_click_color: 0xFF423675,
-            on_click_stroke_color: 0xFFD0BCFF,
-            on_toggle_color: 0xFF543B94,
-            on_toggle_stroke_color: 0xFFEADDFF,
+            on_click_color: default_click_color(),
+            on_click_stroke_color: default_click_stroke(),
+            on_toggle_color: default_toggle_color(),
+            on_toggle_stroke_color: default_toggle_stroke(),
             visible_in_game: true,
             visible_in_menu: false,
         }
@@ -1979,6 +1980,20 @@ pub fn contains([x, y, w, h]: [f32; 4], p: [f32; 2]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn missing_control_colors_follow_new_layouts_and_saved_colors_win() {
+        let mut saved = serde_json::to_value(Placement::new(0.2, 0.6, 0.1)).unwrap();
+        saved.as_object_mut().unwrap().remove("stroke_color");
+        saved["button_color"] = serde_json::json!(0xFF1E1B2Eu32);
+        let restored: Placement = serde_json::from_value(saved).unwrap();
+        assert_eq!(
+            restored.stroke_color,
+            Placement::new(0.2, 0.6, 0.1).stroke_color
+        );
+        assert_eq!(restored.stroke_color, abgr(DARK.accent, 255));
+        assert_eq!(restored.button_color, 0xFF1E1B2E);
+    }
+
     #[test]
     fn legacy_feedback_and_hub_preferences_migrate_and_roundtrip() {
         let mut legacy = serde_json::to_value(Settings::default()).unwrap();

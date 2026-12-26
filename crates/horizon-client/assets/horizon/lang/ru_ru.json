@@ -38,7 +38,7 @@
   "horizon.pages.graphics_advanced.tooltip": "Все графические настройки, включая собственные настройки CavernDS, и их цена.",
   "horizon.pages.controller.tooltip": "Контроллеры: кнопки, стики, вибрация и навигация по меню.",
   "horizon.pages.extras.tooltip": "Дополнительные возможности, все выключены по умолчанию: игра остаётся ванильной, пока вы не включите что-то.",
-  "horizon.pages.agent.tooltip": "Пусть играет ваш ИИ-агент: horizon-ctl и MCP-клиенты на этом компьютере.",
+  "horizon.pages.agent.tooltip": "Пусть играет ваш ИИ-агент: horizon-ctl и MCP-клиенты на этом устройстве.",
   "horizon.pages.shader_packs.tooltip": "Шейдерпаки из папки shaderpacks: собственные паки CavernDS и паки в формате shaders/. Одновременно работает один.",
   "horizon.pages.mods.tooltip": "Моды для CavernDS из папки horizon-mods. Каждый работает в песочнице и выключен, пока вы его не включите.",
   "horizon.pages.open.graphics": "Графика...",
@@ -367,5 +367,16 @@
   "horizon.shulkds.hotbar.bottom": "Нижний экран (Низ)",
   "horizon.shulkds.hotbar.top": "Нижний экран (Верх)",
   "horizon.shulkds.hotbar.classic": "Верхний экран (Классика)",
-  "horizon.shulkds.check_updates": "Проверить обновления"
+  "horizon.shulkds.check_updates": "Проверить обновления",
+  "cavernds.menu.graphics": "Видео и графика",
+  "cavernds.menu.dual_screen": "Два экрана",
+  "cavernds.menu.controls": "Управление",
+  "cavernds.menu.sound": "Звук",
+  "cavernds.menu.gameplay": "Игра и дополнения",
+  "cavernds.menu.packs_mods": "Наборы и моды",
+  "cavernds.menu.accessibility": "Доступность и язык",
+  "cavernds.menu.chat_online": "Чат и сеть",
+  "cavernds.menu.skin": "Скин",
+  "cavernds.menu.support": "Об игре и помощь",
+  "cavernds.menu.gameplay.more": "Ещё"
 }

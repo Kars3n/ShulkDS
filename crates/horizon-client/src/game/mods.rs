@@ -100,7 +100,8 @@ impl ContentNote<'_> {
 /// Mods are tied to the world (world_content.rs): the ones loaded are those of `registries`,
 /// whatever `enabled` says (a restart into a world brings its set; a pack reload keeps the
 /// start's, since the registries can't change). Without, the last world's set (`last_start`). The
-/// ones loaded are what worlds compare theirs with. `on_note` hears a mod's assets coming from
+/// ones loaded are what worlds compare theirs with. A mod that adds no blocks or items is tied to
+/// no world: it loads whenever it is on, and a reload keeps the start's. `on_note` hears a mod's assets coming from
 /// Modrinth (mod_assets.rs) the first time it is on, and the mods' names before their root is
 /// built (none when it is reused).
 pub(super) fn content_root(
@@ -127,15 +128,23 @@ pub(super) fn content_root(
         .iter()
         .filter_map(|path| Some((path, Package::read(path).ok()?)))
         .collect();
+    let reload = super::world_content::untied();
+    let mut untied = reload.clone().unwrap_or_default();
     for (path, package) in &packages {
         let m = &package.manifest;
         if m.capabilities.contains(&Capability::Registries) {
             installed_tied.insert(m.id.clone());
             if enabled.contains(&m.id) || dev.contains(path) {
-                enabled_tied.insert(m.id.clone());
+                if reload.is_none() && adds_no_content(path, m) {
+                    untied.insert(m.id.clone());
+                }
+                if !untied.contains(&m.id) {
+                    enabled_tied.insert(m.id.clone());
+                }
             }
         }
     }
+    super::world_content::set_untied(untied.clone());
     // A start the player made (no restart asked for a set): the last world's mods, so opening it
     // again needs no restart, while Options > Mods turns on what it did then.
     let last = match registries {
@@ -154,7 +163,8 @@ pub(super) fn content_root(
         let on = match registries {
             Some(set) => set.contains(&m.id),
             None => enabled.contains(&m.id),
-        } || dev.contains(path);
+        } || untied.contains(&m.id)
+            || dev.contains(path);
         if !on
             || !m.capabilities.contains(&Capability::Registries)
             || mods.iter().any(|c| c.id == m.id)
@@ -284,6 +294,18 @@ pub(super) fn content_root(
             root.to_owned()
         }
     }
+}
+
+/// Whether a mod with content adds no blocks or items, in its files or its native code: recipes,
+/// loot, tags and assets alone. One that does not read is not known to.
+fn adds_no_content(path: &std::path::Path, m: &horizon_mods::Manifest) -> bool {
+    let own = |id: &str| id.split_once(':').is_some_and(|(ns, _)| ns == m.id);
+    let (blocks, items) = native_declared();
+    if blocks.iter().any(|b| own(&b.id)) || items.iter().any(|i| own(&i.id)) {
+        return false;
+    }
+    horizon_mods::Content::read_with(path, m, &[], None)
+        .is_ok_and(|c| c.blocks.is_empty() && c.items.is_empty())
 }
 
 /// A loaded mod as a server tells joining clients (`horizon_protocol::mod_list`): its manifest's
@@ -641,6 +663,29 @@ mod tests {
             .unwrap();
         zip.write_all(mixin.as_bytes()).unwrap();
         zip.finish().unwrap();
+    }
+
+    #[test]
+    fn a_mod_with_only_data_adds_no_content() {
+        let dir = std::env::temp_dir().join(format!("horizon-data-only-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let loot = dir.join("data/salvage/loot_table");
+        std::fs::create_dir_all(&loot).unwrap();
+        std::fs::write(
+            dir.join("horizon-mod.toml"),
+            "id = \"salvage\"\nversion = \"1.0.0\"\nname = \"Salvage\"\napi = \"0.2\"\n\
+             capabilities = [\"registries\"]\n",
+        )
+        .unwrap();
+        std::fs::write(loot.join("chest.json"), r#"{"type":"minecraft:chest"}"#).unwrap();
+        let package = horizon_mods::Package::read(&dir).unwrap();
+        assert!(adds_no_content(&dir, &package.manifest));
+
+        let items = dir.join("data/salvage/horizon/item");
+        std::fs::create_dir_all(&items).unwrap();
+        std::fs::write(items.join("marker.json"), r#"{"template":"minecraft:paper"}"#).unwrap();
+        assert!(!adds_no_content(&dir, &package.manifest));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

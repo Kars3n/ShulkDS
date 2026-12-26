@@ -61,7 +61,7 @@ public final class LauncherActivity extends Activity {
             }, "starling-restart").start();
         } else if (file != null) {
             final AlertDialog copying =
-                    new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    new AlertDialog.Builder(this, R.style.Starling_Alert)
                             .setMessage("Handing the file to CavernDS...")
                             .setCancelable(false)
                             .show();
@@ -87,13 +87,13 @@ public final class LauncherActivity extends Activity {
         game.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(game);
         finish();
-        // Straight into the game's black first frame, no window animation between.
+        // Straight into the game's first frame, no window animation between.
         overridePendingTransition(0, 0);
     }
 
     /**
      * While the game starts again (a world whose mods are not the running ones): a screen of its
-     * own, black, landscape and without bars as the game is, so the phone does not show what is
+     * own, dark, landscape and without bars as the game is, so the phone does not show what is
      * under this see-through activity between the two processes, as if the game had closed.
      */
     @SuppressWarnings("deprecation")
@@ -108,10 +108,10 @@ public final class LauncherActivity extends Activity {
         }
         TextView text = new TextView(this);
         text.setText("Opening the world with its mods…");
-        text.setTextColor(0xFFFFFFFF);
+        text.setTextColor(getColor(R.color.starling_ink));
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         text.setGravity(Gravity.CENTER);
-        text.setBackgroundColor(0xFF000000);
+        text.setBackgroundColor(getColor(R.color.starling_page));
         setContentView(text);
         View decor = getWindow().getDecorView();
         if (Build.VERSION.SDK_INT >= 30) {

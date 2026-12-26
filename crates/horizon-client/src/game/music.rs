@@ -27,8 +27,9 @@ impl Game<'_> {
             self.music.set_frequency(frequency, music.as_ref());
         }
         // The Music page's off tracks leave every pool they play in (the
-        // extra off: nothing is filtered, vanilla's pools play as they are).
-        let off = if self.settings.extras.music_page {
+        // extra off: nothing is filtered, vanilla's pools play as they are). A phone always has
+        // the page.
+        let off = if self.settings.extras.music_page || self.ui.options.phone_menu() {
             &self.settings.extras.music_off[..]
         } else {
             &[][..]

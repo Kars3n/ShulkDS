@@ -901,6 +901,7 @@ pub enum Opt {
     PadInvertX,
     PadInvertY,
     PadToggleSneak,
+    PadReachAround,
     PadServerStick,
     PadStickPrompt,
     PadMoveDeadzone,

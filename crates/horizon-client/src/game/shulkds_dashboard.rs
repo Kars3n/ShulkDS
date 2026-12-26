@@ -16,8 +16,9 @@ use horizon_client::{
         BottomPointerAction, DashboardTab, HotbarPosition, LidSleepMode, PointerButton,
         ViewportRect,
     },
-    graphics::{FrameGeneration, FsrUpscaling, Preset, Upscaling},
-    hud::{HudBatch, MINIMAP_SPRITE},
+    extras::QuickButton,
+    graphics::{FrameGeneration, FsrUpscaling, Upscaling},
+    hud::{HudBatch, MINIMAP_SPRITE, highlighted_stone},
     items::ItemStack,
     ui::{self, nine_slice},
 };
@@ -34,9 +35,9 @@ const PANEL_BORDER: u32 = u32::from_le_bytes([0x14, 0x14, 0x14, 0xFF]);
 const LCE_CONTENT_BG: u32 = u32::from_le_bytes([0xAD, 0xAD, 0xAD, 0xFF]);
 const LCE_TAB_BACK: u32 = u32::from_le_bytes([0x8B, 0x8B, 0x8B, 0xFF]);
 const LCE_BTN_BG: u32 = u32::from_le_bytes([0x7A, 0x7A, 0x7A, 0xFF]);
-const LCE_BTN_HOVER: u32 = u32::from_le_bytes([0x78, 0x86, 0xC6, 0xFF]);
-const LCE_BTN_HOVER_HI: u32 = u32::from_le_bytes([0xB4, 0xBE, 0xF5, 0xFF]);
-const LCE_BTN_HOVER_SH: u32 = u32::from_le_bytes([0x49, 0x53, 0x88, 0xFF]);
+const LCE_BTN_HOVER: u32 = highlighted_stone([111, 111, 111, 255]);
+const LCE_BTN_HOVER_HI: u32 = highlighted_stone([170, 170, 170, 255]);
+const LCE_BTN_HOVER_SH: u32 = highlighted_stone([76, 76, 76, 255]);
 const SLOT_BG: u32 = u32::from_le_bytes([0x8B, 0x8B, 0x8B, 0xFF]);
 const TEXT_DARK: u32 = u32::from_le_bytes([0x3F, 0x3F, 0x3F, 0xFF]);
 const TEXT_WHITE: u32 = u32::from_le_bytes([0xFF, 0xFF, 0xFF, 0xFF]);
@@ -431,6 +432,34 @@ struct SettingsTabMetrics {
     reach_w: f32,
     cam_x: f32,
     cam_w: f32,
+}
+
+impl SettingsTabMetrics {
+    /// The x, y and width of the six buttons under the sliders, two to a row.
+    fn quick_places(&self) -> [[f32; 3]; 6] {
+        std::array::from_fn(|at| {
+            let y = [self.perf_y, self.toggle_y, self.hud_y][at / 2];
+            if at % 2 == 0 {
+                [self.reach_x, y, self.reach_w]
+            } else {
+                [self.cam_x, y, self.cam_w]
+            }
+        })
+    }
+}
+
+/// Quick Options' render distance runs over the same chunks as the graphics page's slider.
+const QUICK_RENDER_MAX: i32 = horizon_client::options_file::MAX_RENDER_DISTANCE;
+const QUICK_RENDER_SPAN: f32 = (QUICK_RENDER_MAX - 2) as f32;
+
+/// The even chunk count at `t` (0..1) of the Quick Options slider.
+fn quick_render_distance_at(t: f32) -> i32 {
+    let half = (t.clamp(0.0, 1.0) * QUICK_RENDER_SPAN / 2.0).round() as i32;
+    (2 + half * 2).min(QUICK_RENDER_MAX)
+}
+/// One press of - or +: `by` chunks from where it is now.
+fn step_quick_render_distance(now: i32, by: i32) -> i32 {
+    (now + by).clamp(2, QUICK_RENDER_MAX)
 }
 
 impl Game<'_> {
@@ -847,7 +876,7 @@ impl Game<'_> {
         let lx = x + ((w - lw * scale) * 0.5).max(2.0);
         let ly = y + ((h - 8.0 * scale) * 0.5);
         let fg = if highlighted {
-            rgba(0xFF, 0xFF, 0xA0, 0xFF)
+            ui::FOCUS_TEXT
         } else {
             TEXT_WHITE
         };
@@ -2581,9 +2610,22 @@ impl Game<'_> {
         }
     }
 
+    /// A Quick Options slider was let go: its value outlives the game being closed.
+    fn finish_quick_slider(&mut self) {
+        if self
+            .shulkds
+            .dashboard
+            .active_slider
+            .take()
+            .is_some_and(|s| s.starts_with("slider_"))
+        {
+            self.settings.save(&Self::options_path());
+        }
+    }
+
     fn settings_slider_norms(&self) -> [f32; 4] {
         [
-            ((self.settings.render_distance - 2) as f32 / 30.0).clamp(0.0, 1.0),
+            (self.settings.render_distance - 2) as f32 / QUICK_RENDER_SPAN,
             ((self.settings.fov - 30.0) / 80.0).clamp(0.0, 1.0),
             self.settings.gamma.clamp(0.0, 1.0),
             self.settings.master_volume.clamp(0.0, 1.0),
@@ -2594,9 +2636,7 @@ impl Game<'_> {
         let t = norm.clamp(0.0, 1.0);
         match slider_idx {
             0 => {
-                let raw = (2.0 + t * 30.0).round() as i32;
-                let stepped = ((raw + 1) / 2) * 2;
-                self.settings.render_distance = stepped.clamp(2, 32);
+                self.settings.render_distance = quick_render_distance_at(t);
                 self.shulkds.dashboard.set_status(format!(
                     "Render Distance: {} Chunks",
                     self.settings.render_distance
@@ -2754,89 +2794,117 @@ impl Game<'_> {
             batch.text_scaled(a, &values[i], vx, vty, vs, rgba(240, 245, 255, 255), false);
         }
 
-        // Performance toggles: FSR 1.0 & Frame Generation
-        let fsr = self.settings.horizon.fsr;
-        let fsr_lbl = format!("FSR: {}", fsr.short_label());
-        self.draw_3ds_button_scaled(
-            batch,
-            m.reach_x,
-            m.perf_y,
-            m.reach_w,
-            m.toggle_h,
-            &fsr_lbl,
-            fsr != FsrUpscaling::Off,
-            0.88,
-        );
-        let fg_on = self.settings.horizon.frame_generation != FrameGeneration::Off;
-        let fg_lbl = if fg_on {
-            if cfg!(target_os = "android") {
-                "Frame Gen: 2x"
-            } else {
-                "Frame Gen: FSR 3.1"
+        for (button, [bx, by, bw]) in self
+            .settings
+            .extras
+            .quick_buttons
+            .into_iter()
+            .zip(m.quick_places())
+        {
+            let (label, on) = self.quick_button_face(button);
+            self.draw_3ds_button_scaled(batch, bx, by, bw, m.toggle_h, &label, on, 0.88);
+        }
+    }
+
+    /// What a Quick Options button says now, and whether it is lit.
+    fn quick_button_face(&self, button: QuickButton) -> (String, bool) {
+        let s = &self.settings;
+        match button {
+            QuickButton::Fsr => (
+                format!("FSR: {}", s.horizon.fsr.short_label()),
+                s.horizon.fsr != FsrUpscaling::Off,
+            ),
+            QuickButton::FrameGeneration => {
+                let on = s.horizon.frame_generation != FrameGeneration::Off;
+                let label = match on {
+                    false => "Frame Gen: OFF",
+                    true if cfg!(target_os = "android") => "Frame Gen: 2x",
+                    true => "Frame Gen: FSR 3.1",
+                };
+                (label.to_owned(), on)
             }
-        } else {
-            "Frame Gen: OFF"
-        };
-        self.draw_3ds_button_scaled(
-            batch, m.cam_x, m.perf_y, m.cam_w, m.toggle_h, fg_lbl, fg_on, 0.88,
-        );
+            QuickButton::ReachAround => {
+                let on = s.controller.reach_around;
+                (
+                    format!("Reach-Around: {}", if on { "ON" } else { "OFF" }),
+                    on,
+                )
+            }
+            QuickButton::Camera => {
+                let label = match self.camera_type {
+                    super::perspective::CameraType::FirstPerson => "Camera: 1st",
+                    super::perspective::CameraType::ThirdPersonBack => "Camera: 3rd Back",
+                    super::perspective::CameraType::ThirdPersonFront => "Camera: 3rd Front",
+                };
+                (label.to_owned(), !self.camera_type.first_person())
+            }
+            QuickButton::Hotbar => (
+                format!("Hotbar: {}", s.extras.shulkds_hotbar.compact_label()),
+                s.extras.shulkds_hotbar != HotbarPosition::BottomScreenBottom,
+            ),
+            QuickButton::LidSleep => (
+                format!("Lid Sleep: {}", s.extras.shulkds_lid_sleep.compact_label()),
+                s.extras.shulkds_lid_sleep != LidSleepMode::Off,
+            ),
+            _ => {
+                let on = button.extra().and_then(|item| item.switch(&s.extras)) == Some(true);
+                (
+                    format!("{}: {}", button.label(), if on { "ON" } else { "OFF" }),
+                    on,
+                )
+            }
+        }
+    }
 
-        // Bottom 2-column Toggles: Reach-Around & Camera
-        let reach_lbl = if self.settings.controller.reach_around {
-            "Reach-Around: ON"
-        } else {
-            "Reach-Around: OFF"
+    fn press_quick_button(&mut self, button: QuickButton) {
+        let status = match button {
+            QuickButton::Fsr => {
+                let all = FsrUpscaling::ALL;
+                let idx = all
+                    .iter()
+                    .position(|&f| f == self.settings.horizon.fsr)
+                    .unwrap_or(0);
+                self.settings.horizon.fsr = all[(idx + 1) % all.len()];
+                if self.settings.horizon.fsr != FsrUpscaling::Off {
+                    self.settings.horizon.taa = false;
+                    self.settings.horizon.upscaling = Upscaling::Native;
+                }
+                self.apply_ui_settings();
+                format!("FSR 1.0: {}", self.settings.horizon.fsr.label())
+            }
+            QuickButton::FrameGeneration => {
+                self.settings.horizon.frame_generation =
+                    match self.settings.horizon.frame_generation {
+                        FrameGeneration::Off => FrameGeneration::Fsr31,
+                        FrameGeneration::Fsr31 => FrameGeneration::Off,
+                    };
+                self.apply_ui_settings();
+                format!(
+                    "Frame Gen: {}",
+                    self.settings.horizon.frame_generation.label()
+                )
+            }
+            QuickButton::ReachAround => {
+                self.settings.controller.reach_around = !self.settings.controller.reach_around;
+                self.quick_button_face(button).0
+            }
+            QuickButton::Camera => {
+                self.camera_type = self.camera_type.cycle();
+                self.quick_button_face(button).0
+            }
+            _ => {
+                let Some(item) = button.extra() else { return };
+                item.cycle(&mut self.settings.extras, false);
+                self.apply_ui_settings();
+                if button == QuickButton::LidSleep {
+                    self.sync_platform_lid_sleep_pref();
+                }
+                format!("{}: {}", button.label(), item.value(&self.settings.extras))
+            }
         };
-        self.draw_3ds_button_scaled(
-            batch,
-            m.reach_x,
-            m.toggle_y,
-            m.reach_w,
-            m.toggle_h,
-            reach_lbl,
-            self.settings.controller.reach_around,
-            0.88,
-        );
-        let cam_lbl = match self.camera_type {
-            super::perspective::CameraType::FirstPerson => "Camera: 1st",
-            super::perspective::CameraType::ThirdPersonBack => "Camera: 3rd Back",
-            super::perspective::CameraType::ThirdPersonFront => "Camera: 3rd Front",
-        };
-        self.draw_3ds_button_scaled(
-            batch,
-            m.cam_x,
-            m.toggle_y,
-            m.cam_w,
-            m.toggle_h,
-            cam_lbl,
-            !self.camera_type.first_person(),
-            0.88,
-        );
-
-        let hotbar_pos = self.settings.extras.shulkds_hotbar;
-        let hotbar_lbl = format!("Hotbar: {}", hotbar_pos.compact_label());
-        self.draw_3ds_button_scaled(
-            batch,
-            m.reach_x,
-            m.hud_y,
-            m.reach_w,
-            m.toggle_h,
-            &hotbar_lbl,
-            hotbar_pos != HotbarPosition::BottomScreenBottom,
-            0.88,
-        );
-        let lid_sleep = self.settings.extras.shulkds_lid_sleep;
-        let lid_lbl = format!("Lid Sleep: {}", lid_sleep.compact_label());
-        self.draw_3ds_button_scaled(
-            batch,
-            m.cam_x,
-            m.hud_y,
-            m.cam_w,
-            m.toggle_h,
-            &lid_lbl,
-            lid_sleep != LidSleepMode::Off,
-            0.88,
-        );
+        self.settings.save(&Self::options_path());
+        self.shulkds.dashboard.set_status(status);
+        self.audio.play_button_click();
     }
 
     /// Look up the rendered slot at `(lx, ly)` relative to the bottom viewport using populated `focus_rects`.
@@ -2930,6 +2998,12 @@ impl Game<'_> {
         mix_bytes(&mut h, &[u8::from(self.shulkds_options_split_active())]);
         if self.shulkds_options_split_active() {
             mix_bytes(&mut h, &self.shulkds_options_bottom_sig().to_le_bytes());
+        }
+        for button in self.settings.extras.quick_buttons {
+            mix_bytes(
+                &mut h,
+                &[button as u8, u8::from(self.quick_button_face(button).1)],
+            );
         }
         mix_opt_stack(&mut h, self.carried.as_ref());
         let active_slot_idx = self.shulkds.dashboard.active_slot.unwrap_or(self.selected);
@@ -3030,13 +3104,9 @@ impl Game<'_> {
         let map_telemetry_dirty = self.title.is_none()
             && self.shulkds.dashboard.active_tab == DashboardTab::Minimap
             && telemetry_sig != self.shulkds.dashboard.last_bottom_telemetry_sig;
-        let mp_featured_anim = self.shulkds_featured_promo_anim_active()
-            && !osk_open
-            && self.shulkds_update_modal_view().is_none();
         let should_present = touch_active
             || h != self.shulkds.dashboard.last_bottom_sig
             || (map_telemetry_dirty && elapsed >= std::time::Duration::from_millis(66))
-            || (mp_featured_anim && elapsed >= std::time::Duration::from_millis(33))
             || elapsed >= std::time::Duration::from_millis(500);
         if should_present {
             self.shulkds.dashboard.last_bottom_sig = h;
@@ -3103,7 +3173,7 @@ impl Game<'_> {
                 self.dismiss_soft_keyboard();
             }
             self.shulkds.dashboard.pointer_down = false;
-            self.shulkds.dashboard.active_slider = None;
+            self.finish_quick_slider();
             self.shulkds.dashboard.drag_slot = None;
             self.shulkds.dashboard.drag_origin = None;
             self.shulkds.dashboard.drag_active = false;
@@ -3175,7 +3245,7 @@ impl Game<'_> {
             }
             BottomPointerAction::Up { button } => {
                 self.shulkds.dashboard.pointer_down = false;
-                self.shulkds.dashboard.active_slider = None;
+                self.finish_quick_slider();
                 let was_map_hold = self.shulkds.dashboard.map_hold_started.take().is_some();
                 let already_toggled = self.shulkds.dashboard.map_hold_toggled;
                 self.shulkds.dashboard.map_hold_toggled = false;
@@ -3655,7 +3725,7 @@ impl Game<'_> {
                     match i {
                         0 => {
                             self.settings.render_distance =
-                                (self.settings.render_distance - 2).max(2)
+                                step_quick_render_distance(self.settings.render_distance, -2)
                         }
                         1 => self.settings.fov = (self.settings.fov - 5.0).clamp(30.0, 110.0),
                         2 => self.settings.gamma = (self.settings.gamma - 0.1).max(0.0),
@@ -3665,6 +3735,7 @@ impl Game<'_> {
                         }
                     }
                     self.apply_settings_slider_norm(i, self.settings_slider_norms()[i]);
+                    self.settings.save(&Self::options_path());
                     self.audio.play_button_click();
                     return;
                 }
@@ -3679,7 +3750,7 @@ impl Game<'_> {
                     match i {
                         0 => {
                             self.settings.render_distance =
-                                (self.settings.render_distance + 2).min(32)
+                                step_quick_render_distance(self.settings.render_distance, 2)
                         }
                         1 => self.settings.fov = (self.settings.fov + 5.0).clamp(30.0, 110.0),
                         2 => self.settings.gamma = (self.settings.gamma + 0.1).min(1.0),
@@ -3689,99 +3760,22 @@ impl Game<'_> {
                         }
                     }
                     self.apply_settings_slider_norm(i, self.settings_slider_norms()[i]);
+                    self.settings.save(&Self::options_path());
                     self.audio.play_button_click();
                     return;
                 }
             }
         }
 
-        if ly >= m.perf_y && ly <= m.perf_y + m.toggle_h {
-            if lx >= m.reach_x && lx <= m.reach_x + m.reach_w {
-                let all = FsrUpscaling::ALL;
-                let idx = all
-                    .iter()
-                    .position(|&f| f == self.settings.horizon.fsr)
-                    .unwrap_or(0);
-                self.settings.horizon.fsr = all[(idx + 1) % all.len()];
-                if self.settings.horizon.fsr != FsrUpscaling::Off {
-                    self.settings.horizon.taa = false;
-                    self.settings.horizon.upscaling = Upscaling::Native;
-                }
-                self.settings.horizon.preset = Preset::Custom;
-                self.apply_ui_settings();
-                self.settings.save(&Self::options_path());
-                let lbl = self.settings.horizon.fsr.label().to_owned();
-                self.shulkds.dashboard.set_status(format!("FSR 1.0: {lbl}"));
-                self.audio.play_button_click();
-                return;
-            }
-            if lx >= m.cam_x && lx <= m.cam_x + m.cam_w {
-                self.settings.horizon.frame_generation =
-                    match self.settings.horizon.frame_generation {
-                        FrameGeneration::Off => FrameGeneration::Fsr31,
-                        FrameGeneration::Fsr31 => FrameGeneration::Off,
-                    };
-                self.settings.horizon.preset = Preset::Custom;
-                self.apply_ui_settings();
-                self.settings.save(&Self::options_path());
-                let lbl = self.settings.horizon.frame_generation.label();
-                self.shulkds
-                    .dashboard
-                    .set_status(format!("Frame Gen: {lbl}"));
-                self.audio.play_button_click();
-                return;
-            }
-        }
-
-        if ly >= m.toggle_y && ly <= m.toggle_y + m.toggle_h {
-            if lx >= m.reach_x && lx <= m.reach_x + m.reach_w {
-                self.settings.controller.reach_around = !self.settings.controller.reach_around;
-                let state = if self.settings.controller.reach_around {
-                    "ON"
-                } else {
-                    "OFF"
-                };
-                self.shulkds
-                    .dashboard
-                    .set_status(format!("Reach-Around: {state}"));
-                self.audio.play_button_click();
-                return;
-            }
-            if lx >= m.cam_x && lx <= m.cam_x + m.cam_w {
-                self.camera_type = self.camera_type.cycle();
-                let cam = match self.camera_type {
-                    super::perspective::CameraType::FirstPerson => "1st Person",
-                    super::perspective::CameraType::ThirdPersonBack => "3rd Back",
-                    super::perspective::CameraType::ThirdPersonFront => "3rd Front",
-                };
-                self.shulkds.dashboard.set_status(format!("Camera: {cam}"));
-                self.audio.play_button_click();
-                return;
-            }
-        }
-
-        if ly >= m.hud_y && ly <= m.hud_y + m.toggle_h {
-            if lx >= m.reach_x && lx <= m.reach_x + m.reach_w {
-                let next = self.settings.extras.shulkds_hotbar.cycle(false);
-                self.settings.extras.shulkds_hotbar = next;
-                self.settings.save(&Self::options_path());
-                self.shulkds
-                    .dashboard
-                    .set_status(format!("Hotbar: {}", next.short_label()));
-                self.audio.play_button_click();
-                return;
-            }
-            if lx >= m.cam_x && lx <= m.cam_x + m.cam_w {
-                let next = self.settings.extras.shulkds_lid_sleep.cycle(false);
-                self.settings.extras.shulkds_lid_sleep = next;
-                self.settings.save(&Self::options_path());
-                self.sync_platform_lid_sleep_pref();
-                self.shulkds
-                    .dashboard
-                    .set_status(format!("Lid Sleep: {}", next.short_label()));
-                self.audio.play_button_click();
-                return;
-            }
+        let pressed = m
+            .quick_places()
+            .iter()
+            .position(|[bx, by, bw]| {
+                lx >= *bx && lx <= bx + bw && ly >= *by && ly <= by + m.toggle_h
+            })
+            .map(|at| self.settings.extras.quick_buttons[at]);
+        if let Some(button) = pressed {
+            self.press_quick_button(button);
         }
     }
 
@@ -5233,7 +5227,7 @@ impl Game<'_> {
                 box_y + 4.0,
                 1.5,
                 12.0,
-                rgba(0xFF, 0xFF, 0xA0, 0xFF),
+                ui::FOCUS_TEXT,
             );
         }
 
@@ -5447,6 +5441,27 @@ impl Game<'_> {
 #[cfg(test)]
 mod classic_carried_tests {
     use super::*;
+
+    #[test]
+    fn quick_render_distance_reaches_what_the_graphics_page_does() {
+        assert_eq!(quick_render_distance_at(0.0), 2);
+        assert_eq!(quick_render_distance_at(1.0), QUICK_RENDER_MAX);
+        // One press moves one step from a high value, not down to 32.
+        assert_eq!(step_quick_render_distance(64, 2), 66);
+        assert_eq!(step_quick_render_distance(64, -2), 62);
+        assert_eq!(step_quick_render_distance(2, -2), 2);
+        assert_eq!(
+            step_quick_render_distance(QUICK_RENDER_MAX, 2),
+            QUICK_RENDER_MAX
+        );
+        // Every even value is where its own handle is.
+        for rd in (2..=QUICK_RENDER_MAX).step_by(2) {
+            assert_eq!(
+                quick_render_distance_at((rd - 2) as f32 / QUICK_RENDER_SPAN),
+                rd
+            );
+        }
+    }
 
     #[test]
     fn paused_top_screen_keeps_carried_item_regardless_of_bottom_tab() {

@@ -523,13 +523,16 @@ impl Game<'_> {
         }
         // The pad takes the focus back from the keyboard.
         self.pad.menu.keyboard = false;
-        // Controller Binds waiting for a button: this one (Start cancels).
+        // Controller Binds waiting for a button: this one (Start cancels, the one the action is
+        // on takes it off).
         if self.screen == Screen::Options
             && self.ui.options.page() == Page::PadBinds
             && let Some(action) = self.ui.options.selected_pad_action.take()
         {
             if button != Button::Start {
-                self.settings.controller.bind(action, Some(button));
+                let bound = self.settings.controller.binding(action) == Some(button);
+                let button = (!bound).then_some(button);
+                self.settings.controller.bind(action, button);
             }
             return self.handle_option_events(vec![Event::Changed]);
         }

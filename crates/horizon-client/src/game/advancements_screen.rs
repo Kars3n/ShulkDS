@@ -630,7 +630,7 @@ impl Game<'_> {
                             ty + th - 2.0,
                             tw - 4.0,
                             1.0,
-                            rgba(255, 255, 160, 255),
+                            ui::FOCUS_TEXT,
                         );
                     }
                     if let Some(d) = &tree.list[t].display {

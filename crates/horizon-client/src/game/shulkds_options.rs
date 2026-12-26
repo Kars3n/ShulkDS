@@ -3,7 +3,7 @@
 //! Styled directly after ShulkDS's Legacy4J / Minecraft 3DS visual language:
 //! - Darkened tiled `block/dirt` backdrop on the bottom screen.
 //! - Beveled `legacy/tiles/panel` outer containers and balanced `legacy/tiles/panel_recess` wells.
-//! - Official 9-slice `gui/sprites/widget/button*` buttons with centered text and `#FFFFA0` focus.
+//! - Official 9-slice `gui/sprites/widget/button*` buttons with centered text and torch-coloured focus.
 //! - Neutral dark stone cards (`Map` / `Opt` tab style) for sliders and the top-screen info card.
 //! - Snug top-screen showcase with aligned left 16:9 real in-game previews and right info card.
 
@@ -18,9 +18,10 @@ use horizon_client::{
         shulkds_option_preview_fade_pair_rgba, shulkds_option_preview_has_fade,
         shulkds_option_preview_rgba,
     },
-    options_ui::{Opt, Page, ShulkdsOptKind, ShulkdsOptRow, ShulkdsPageModel},
+    options_ui::{Act, Opt, Page, ShulkdsOptKind, ShulkdsOptRow, ShulkdsPageModel},
     ui,
 };
+use horizon_theme::{DARK, abgr};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
@@ -31,28 +32,28 @@ const fn rgba(r: u8, g: u8, b: u8, a: u8) -> u32 {
 
 // Unified ShulkDS / Legacy4J / Opt-tab palette (ABGR channel order)
 const COL_TEXT_WHITE: u32 = rgba(255, 255, 255, 255);
-const COL_TEXT_SOFT: u32 = rgba(224, 228, 236, 255);
-const COL_TEXT_FOCUS: u32 = rgba(255, 255, 160, 255);
+const COL_TEXT_SOFT: u32 = abgr(DARK.ink_soft, 255);
+const COL_TEXT_FOCUS: u32 = ui::FOCUS_TEXT;
 const COL_TEXT_DARK: u32 = rgba(64, 64, 64, 255);
 const COL_TEXT_MUTED_LIGHT: u32 = rgba(68, 68, 76, 255);
-const COL_TEXT_MUTED_DARK: u32 = rgba(164, 168, 178, 255);
+const COL_TEXT_MUTED_DARK: u32 = abgr(DARK.muted, 255);
 const COL_TEXT_DISABLED: u32 = rgba(160, 160, 160, 255);
 
-const COL_GREEN: u32 = rgba(96, 186, 96, 255);
-const COL_GREEN_TEXT: u32 = rgba(112, 232, 118, 255);
+const COL_GREEN: u32 = abgr(DARK.accent, 255);
+const COL_GREEN_TEXT: u32 = abgr(DARK.success, 255);
 const COL_AMBER_TEXT: u32 = rgba(242, 190, 74, 255);
 const COL_RED_TEXT: u32 = rgba(255, 132, 132, 255);
 
 const COL_PANEL_BORDER: u32 = rgba(12, 12, 14, 255);
-const COL_STONE_BG: u32 = rgba(28, 28, 30, 240);
-const COL_STONE_BG_FOCUS: u32 = rgba(42, 42, 46, 248);
+const COL_STONE_BG: u32 = abgr(DARK.surface, 240);
+const COL_STONE_BG_FOCUS: u32 = abgr(DARK.plate, 248);
 const COL_STONE_HI: u32 = rgba(78, 78, 82, 255);
-const COL_STONE_LO: u32 = rgba(18, 18, 20, 255);
-const COL_GROOVE_BG: u32 = rgba(18, 18, 20, 255);
-const COL_GROOVE_INNER: u32 = rgba(34, 34, 38, 255);
+const COL_STONE_LO: u32 = abgr(DARK.page, 255);
+const COL_GROOVE_BG: u32 = abgr(DARK.page, 255);
+const COL_GROOVE_INNER: u32 = abgr(DARK.plate, 255);
 const COL_KNOB_WHITE: u32 = rgba(242, 244, 248, 255);
 const COL_VAL_BORDER: u32 = rgba(68, 68, 72, 255);
-const COL_VAL_BG: u32 = rgba(20, 20, 24, 255);
+const COL_VAL_BG: u32 = abgr(DARK.plate_soft, 255);
 const COL_OVERLAY_BG: u32 = rgba(12, 12, 14, 212);
 const COL_SCRIM_WORLD: u32 = rgba(0, 0, 0, 138);
 const COL_SCRIM_TITLE: u32 = rgba(0, 0, 0, 112);
@@ -85,15 +86,26 @@ enum PreviewMode {
 enum OptHitAction {
     Back,
     Done,
+    /// Asks first: every binding goes back to its default on `ConfirmResetAll` only.
     ResetAll,
+    ConfirmResetAll,
+    CancelResetAll,
+    /// The binding that waits for a key, back to its default.
+    ResetWaitingBind,
     UndoGraphics,
     Search,
     ClearSearch,
     CancelBind,
     GraphicsPage(graphics_ui::Page),
     Row(usize),
-    PackToggle { index: usize, selected: bool },
-    PackMove { index: usize, up: bool },
+    PackToggle {
+        index: usize,
+        selected: bool,
+    },
+    PackMove {
+        index: usize,
+        up: bool,
+    },
     Scrollbar,
 }
 
@@ -115,6 +127,10 @@ pub(super) struct ShulkdsOptionsState {
     pub max_scroll: f32,
     pub focus_row: usize,
     last_page_key: u64,
+    /// The focused row was picked by a search: scroll to it once the list has its size.
+    reveal_focus: bool,
+    /// Reset All was pressed and waits for a yes or a no.
+    confirm_reset: bool,
     hits: Vec<OptHitRect>,
     slider_tracks: Vec<(usize, [f32; 4], ActiveSlider)>,
     list_bounds: [f32; 4],
@@ -152,6 +168,8 @@ impl Default for ShulkdsOptionsState {
             max_scroll: 0.0,
             focus_row: 0,
             last_page_key: 0,
+            reveal_focus: false,
+            confirm_reset: false,
             hits: Vec::new(),
             slider_tracks: Vec::new(),
             list_bounds: [0.0; 4],
@@ -437,9 +455,9 @@ fn fallback_row_description(title: &str) -> Option<&'static str> {
         "Skin Customization" | "Skin" => Some(
             "Preview your character in 3D, toggle outer skin layers, switch arm model, and pick custom skins.",
         ),
-        "Music & Sounds" | "Sounds" => Some(
-            "Adjust master volume, background music, weather, blocks, mobs, subtitles, and audio output device.",
-        ),
+        "Music & Sounds" | "Sounds" => {
+            Some("Adjust master volume, background music, weather, blocks, mobs, and subtitles.")
+        }
         "Video Settings" | "Video" => Some(
             "Tune render distance, brightness, clouds, smooth lighting, frame rate limit, and display quality.",
         ),
@@ -455,9 +473,9 @@ fn fallback_row_description(title: &str) -> Option<&'static str> {
         "Resource Packs" | "Packs" => Some(
             "Enable, disable, and reorder custom texture and sound packs installed in resourcepacks/.",
         ),
-        "Accessibility Settings" | "Access." => Some(
-            "Readability, contrast, narrator, subtitle, damage tilt, and visual comfort options.",
-        ),
+        "Accessibility Settings" => {
+            Some("Readability, contrast, damage tilt, and visual comfort options.")
+        }
         "Horizon Settings" | "CavernDS" | "Settings" | "CavernDS Settings" => Some(
             "Configure CavernDS handheld features, graphics quality, shaders, controller tuning, and updates.",
         ),
@@ -470,11 +488,12 @@ fn fallback_row_description(title: &str) -> Option<&'static str> {
         "Key Binds" => Some(
             "Rebind keyboard and keypad controls. Duplicate bindings are flagged with a Conflict badge.",
         ),
-        "Mouse Settings" => {
-            Some("Adjust pointer sensitivity, raw mouse input, scroll sensitivity, and invert Y.")
+        "Mouse Settings" => Some("Adjust mouse and scroll sensitivity, and invert the mouse."),
+        "Controller Settings" => {
+            Some("Tune look sensitivity, deadzones, vibration, and Reach-Around.")
         }
-        "Controller Settings" => Some(
-            "Tune thumbstick curves, deadzones, vibration, reach-around placement, and radial menu feel.",
+        "Controller Binds" => Some(
+            "Choose what each controller button does. Actions that share a button get a Conflict badge.",
         ),
         "Touch Controls" => {
             Some("Configure on-screen touch behavior and custom touch button layouts.")
@@ -501,10 +520,20 @@ fn row_height(row: &ShulkdsOptRow) -> f32 {
     }
 }
 
+/// A row's height in a list `w` wide: a note takes the lines its text wraps to.
+fn list_row_height(atlas: &HudAtlas, row: &ShulkdsOptRow, w: f32) -> f32 {
+    if !matches!(row.kind, ShulkdsOptKind::Note) {
+        return row_height(row);
+    }
+    let lines = wrap_lines(atlas, clean_label(&row.label), (w - 8.0) / 0.82, 3).len();
+    (lines.max(1) as f32 * 9.5 + 4.0).max(ROW_H_NOTE)
+}
+
 fn page_identity_key(model: &ShulkdsPageModel, gfx_page: Option<graphics_ui::Page>) -> u64 {
     let mut h = DefaultHasher::new();
     format!("{:?}", model.page).hash(&mut h);
     model.title.hash(&mut h);
+    model.is_root.hash(&mut h);
     if let Some(gp) = gfx_page {
         (gp as u8).hash(&mut h);
     }
@@ -530,6 +559,26 @@ fn fit_text(atlas: &HudAtlas, text: &str, max_w: f32) -> String {
     }
     out.push_str(ellipsis);
     out
+}
+
+/// A tile's name within `max_w` and its text scale: one line, else two smaller ones; cut short
+/// only when they don't hold it either.
+fn tile_lines(atlas: &HudAtlas, text: &str, max_w: f32) -> (Vec<String>, f32) {
+    const SMALL: f32 = 0.8;
+    if atlas.font.width(text) <= max_w {
+        return (vec![text.to_owned()], 1.0);
+    }
+    let small_w = max_w / SMALL;
+    if atlas.font.width(text) <= small_w {
+        return (vec![text.to_owned()], SMALL);
+    }
+    let mut lines = wrap_lines(atlas, text, small_w, 3);
+    if lines.len() > 2 {
+        let rest = lines.split_off(1).join(" ");
+        lines.push(rest);
+    }
+    let lines = lines.iter().map(|l| fit_text(atlas, l, small_w)).collect();
+    (lines, SMALL)
 }
 
 /// Center Minecraft's 8px font cleanly inside official button sprites, matching vanilla `ui::button_as`.
@@ -605,6 +654,7 @@ impl Game<'_> {
         let pkey = page_identity_key(&model, gfx_page);
         if pkey != self.shulkds_options.last_page_key {
             self.shulkds_options.last_page_key = pkey;
+            self.shulkds_options.confirm_reset = false;
             self.shulkds_options.scroll = 0.0;
             self.shulkds_options.focus_row = model.rows.iter().position(is_selectable).unwrap_or(0);
         } else if !model.rows.is_empty() {
@@ -615,6 +665,15 @@ impl Game<'_> {
             {
                 self.shulkds_options.focus_row = idx;
             }
+        }
+        if let Some(label) = self.ui.options.shulkds_take_reveal()
+            && let Some(idx) = model
+                .rows
+                .iter()
+                .position(|row| is_selectable(row) && row.label == label)
+        {
+            self.shulkds_options.focus_row = idx;
+            self.shulkds_options.reveal_focus = true;
         }
         self.shulkds_options.last_focused_info = self.build_focused_info(&model);
         self.shulkds_options.last_model = Some(model.clone());
@@ -657,9 +716,7 @@ impl Game<'_> {
             };
             // Avoid repeating the exact title as the first line of the description (SDS-019).
             let desc = match raw_desc.split_once('\n') {
-                Some((first, rest)) if first.trim() == title.trim() => {
-                    rest.trim_start().to_owned()
-                }
+                Some((first, rest)) if first.trim() == title.trim() => rest.trim_start().to_owned(),
                 _ => raw_desc,
             };
             let pack_icon = match &row.kind {
@@ -1215,7 +1272,14 @@ impl Game<'_> {
         let line_step = 10.0;
         let max_lines = (desc_avail_h / line_step).floor().max(1.0) as usize;
         let desc_text = if let Some(ref b) = info.waiting_bind {
-            format!("Press any key or gamepad button to rebind \"{b}\".\n\nEsc / B cancels.")
+            if self.ui.options.selected_pad_action.is_some() {
+                format!(
+                    "Press a gamepad button for \"{b}\".\n\nIts current button again unbinds it. \
+                     Start cancels."
+                )
+            } else {
+                format!("Press any key to rebind \"{b}\".\n\nEsc unbinds it. B cancels.")
+            }
         } else {
             info.description.clone()
         };
@@ -1235,10 +1299,35 @@ impl Game<'_> {
 
         // Crisp centered footer controls hint
         let fy = body_y + body_h + 6.0;
-        let hint = if info.waiting_bind.is_some() {
-            "Press a key or button to bind  |  Esc / B: Cancel"
+        let pages_hint;
+        let hint = if self.ui.options.selected_pad_action.is_some() {
+            "Press a button to bind  |  Current button: Unbind  |  Start: Cancel"
+        } else if info.waiting_bind.is_some() {
+            "Press a key to bind  |  Esc: Unbind  |  B: Cancel"
+        } else if self.shulkds_options.confirm_reset {
+            "X: Reset every binding  |  B: Keep them"
+        } else if self.ui.options.page() == horizon_client::options_ui::Page::PadBinds {
+            "D-Pad / Stick: Browse  |  A: Rebind  |  Y: Unbind  |  X: Reset This  |  B: Back"
+        } else if self.ui.options.page() == horizon_client::options_ui::Page::KeyBinds {
+            "D-Pad / Stick: Browse  |  A: Rebind  |  Y: Search  |  X: Reset This  |  B: Back"
         } else {
-            "D-Pad / Stick: Browse  |  A: Select  |  L/R: Adjust  |  X: Reset/Undo  |  B: Back"
+            // Only what the buttons do here.
+            let options = &self.ui.options;
+            let mut parts = vec!["D-Pad: Browse", "A: Select"];
+            if model.page != Page::Main {
+                parts.push("Left/Right: Change");
+            }
+            if options.shulkds_search_supported() {
+                parts.push("Y: Search");
+            }
+            if options.shulkds_can_undo_graphics() {
+                parts.push("X: Undo");
+            } else if !options.shulkds_search_value().is_empty() {
+                parts.push("X: Clear Search");
+            }
+            parts.push("B: Back");
+            pages_hint = parts.join("  |  ");
+            &pages_hint
         };
         let hscale = 0.82;
         let hint_w = self.gui.atlas.font.width(hint) * hscale;
@@ -1358,7 +1447,8 @@ impl Game<'_> {
                 action: OptHitAction::Search,
             });
             right_edge -= sw + 3.0;
-        } else if self.ui.options.shulkds_can_undo_graphics() {
+        }
+        if self.ui.options.shulkds_can_undo_graphics() {
             let ur = [right_edge - 36.0, hy, 36.0, HEADER_H];
             draw_mc_button(batch, &self.gui.atlas, ur, true, false);
             let lw = self.gui.atlas.font.width("Undo") * 0.9;
@@ -1408,8 +1498,8 @@ impl Game<'_> {
                 let short = match gp {
                     graphics_ui::Page::General => "General",
                     graphics_ui::Page::Quality => "Quality",
-                    graphics_ui::Page::Performance => "Perf",
-                    graphics_ui::Page::Advanced => "Adv",
+                    graphics_ui::Page::Performance => "Performance",
+                    graphics_ui::Page::Advanced => "Advanced",
                     graphics_ui::Page::Hdr => "HDR",
                 };
                 let r = [
@@ -1419,14 +1509,17 @@ impl Game<'_> {
                     CHIP_BAR_H,
                 ];
                 draw_mc_button(batch, &self.gui.atlas, r, true, active);
-                let lbl = fit_text(&self.gui.atlas, short, chip_w - 4.0);
-                let lw = self.gui.atlas.font.width(&lbl) * 0.85;
+                // The longest name is drawn smaller rather than cut.
+                let scale =
+                    ((chip_w - 4.0) / self.gui.atlas.font.width(short).max(1.0)).clamp(0.6, 0.85);
+                let lbl = fit_text(&self.gui.atlas, short, (chip_w - 4.0) / scale + 0.5);
+                let lw = self.gui.atlas.font.width(&lbl) * scale;
                 batch.text_scaled(
                     &self.gui.atlas,
                     &lbl,
                     r[0] + (r[2] - lw) * 0.5,
-                    mc_btn_text_y(r[1], r[3], 0.85),
-                    0.85,
+                    mc_btn_text_y(r[1], r[3], scale),
+                    scale,
                     if active {
                         COL_TEXT_FOCUS
                     } else {
@@ -1445,12 +1538,14 @@ impl Game<'_> {
         // 3. Optional Waiting-For-Keybind Banner
         if let Some(bind_name) = self.ui.options.shulkds_waiting_for_bind() {
             let bh_banner = 17.0;
-            let br = [ix, list_top, iw, bh_banner];
+            let resets = self.ui.options.shulkds_can_reset_keys();
+            let default_w = if resets { 52.0 } else { 0.0 };
+            let br = [ix, list_top, iw - default_w, bh_banner];
             draw_stone_card(batch, &self.gui.atlas, br, true);
             let msg = fit_text(
                 &self.gui.atlas,
                 &format!("Binding: {bind_name} (tap to cancel)"),
-                iw - 10.0,
+                (br[2] - 10.0) / 0.85,
             );
             batch.text_scaled(
                 &self.gui.atlas,
@@ -1465,7 +1560,49 @@ impl Game<'_> {
                 rect: br,
                 action: OptHitAction::CancelBind,
             });
+            if resets {
+                let dr = [
+                    ix + iw - default_w + 2.0,
+                    list_top,
+                    default_w - 2.0,
+                    bh_banner,
+                ];
+                draw_mc_button(batch, &self.gui.atlas, dr, true, false);
+                let lw = self.gui.atlas.font.width("Default") * 0.9;
+                batch.text_scaled(
+                    &self.gui.atlas,
+                    "Default",
+                    dr[0] + (dr[2] - lw) * 0.5,
+                    mc_btn_text_y(dr[1], dr[3], 0.9),
+                    0.9,
+                    COL_TEXT_WHITE,
+                    true,
+                );
+                self.shulkds_options.hits.push(OptHitRect {
+                    rect: dr,
+                    action: OptHitAction::ResetWaitingBind,
+                });
+            }
             list_top += bh_banner + 3.0;
+        }
+        if self.shulkds_options.confirm_reset {
+            let br = [ix, list_top, iw, 17.0];
+            draw_stone_card(batch, &self.gui.atlas, br, true);
+            let msg = fit_text(
+                &self.gui.atlas,
+                "Reset every binding to its default?",
+                (iw - 10.0) / 0.85,
+            );
+            batch.text_scaled(
+                &self.gui.atlas,
+                &msg,
+                br[0] + 5.0,
+                br[1] + 4.5,
+                0.85,
+                COL_AMBER_TEXT,
+                true,
+            );
+            list_top += 20.0;
         }
 
         // 4. Recessed List / Grid Container with clean symmetric inset margins inside its bevel
@@ -1533,13 +1670,22 @@ impl Game<'_> {
         // 5. Bottom Dock (official Minecraft 9-slice buttons)
         let can_reset = self.ui.options.shulkds_can_reset_keys();
         let mut btns: Vec<(&str, OptHitAction)> = Vec::new();
-        if model.can_back {
+        if self.shulkds_options.confirm_reset {
+            // Yes is where Back was, so a second tap on Reset All answers no.
+            btns.push(("Yes, Reset", OptHitAction::ConfirmResetAll));
+            btns.push(("No", OptHitAction::CancelResetAll));
+            btns.push(("Cancel", OptHitAction::CancelResetAll));
+        }
+        let asking = !btns.is_empty();
+        if !asking && model.can_back {
             btns.push(("Back", OptHitAction::Back));
         }
-        if can_reset {
+        if !asking && can_reset {
             btns.push(("Reset All", OptHitAction::ResetAll));
         }
-        btns.push(("Done", OptHitAction::Done));
+        if !asking {
+            btns.push(("Done", OptHitAction::Done));
+        }
         let gap = 4.0;
         let bw_each =
             ((iw - gap * (btns.len().saturating_sub(1) as f32)) / btns.len() as f32).floor();
@@ -1691,22 +1837,21 @@ impl Game<'_> {
                 lx += isz + 5.0;
             }
             let short = root_tile_label(&row.label);
-            let lbl = fit_text(&self.gui.atlas, &short, (rx + rw - lx - 4.0).max(16.0));
-            batch.text_scaled(
-                &self.gui.atlas,
-                &lbl,
-                lx,
-                mc_btn_text_y(ry, rh, 1.0),
-                1.0,
-                if !row.active {
-                    COL_TEXT_DISABLED
-                } else if focused {
-                    COL_TEXT_FOCUS
-                } else {
-                    COL_TEXT_WHITE
-                },
-                true,
-            );
+            let color = if !row.active {
+                COL_TEXT_DISABLED
+            } else if focused {
+                COL_TEXT_FOCUS
+            } else {
+                COL_TEXT_WHITE
+            };
+            let (lines, scale) =
+                tile_lines(&self.gui.atlas, &short, (rx + rw - lx - 4.0).max(16.0));
+            let step = 9.0 * scale;
+            let top = mc_btn_text_y(ry, rh - step * (lines.len() - 1) as f32, scale);
+            for (i, line) in lines.iter().enumerate() {
+                let ly = top + step * i as f32;
+                batch.text_scaled(&self.gui.atlas, line, lx, ly, scale, color, true);
+            }
             let hy0 = ry.max(y);
             let hy1 = (ry + rh).min(y + h);
             self.shulkds_options.hits.push(OptHitRect {
@@ -1729,19 +1874,15 @@ impl Game<'_> {
         let mut cy = 0.0f32;
         let mut offsets = Vec::with_capacity(model.rows.len());
         for row in &model.rows {
-            let rh = if matches!(row.kind, ShulkdsOptKind::Note) {
-                let n = wrap_lines(&self.gui.atlas, clean_label(&row.label), (w - 8.0) / 0.82, 3)
-                    .len()
-                    .max(1);
-                (n as f32 * 9.5 + 4.0).max(ROW_H_NOTE)
-            } else {
-                row_height(row)
-            };
+            let rh = list_row_height(&self.gui.atlas, row, w);
             offsets.push((cy, rh));
             cy += rh + ROW_GAP;
         }
         let content_h = (cy - ROW_GAP).max(0.0);
         self.shulkds_options.max_scroll = (content_h - h).max(0.0);
+        if std::mem::take(&mut self.shulkds_options.reveal_focus) {
+            self.ensure_shulkds_focus_visible(model);
+        }
         self.shulkds_options.scroll = self
             .shulkds_options
             .scroll
@@ -2438,6 +2579,24 @@ impl Game<'_> {
             }
             OptHitAction::ResetAll => {
                 self.audio.play_button_click();
+                self.ui.options.shulkds_cancel_bind();
+                self.shulkds_options.confirm_reset = true;
+            }
+            OptHitAction::CancelResetAll => {
+                self.audio.play_ui_back();
+                self.shulkds_options.confirm_reset = false;
+            }
+            OptHitAction::ResetWaitingBind => {
+                self.audio.play_button_click();
+                let ev = self
+                    .ui
+                    .options
+                    .shulkds_reset_waiting_bind(&mut self.settings);
+                let _ = self.handle_option_events(ev);
+            }
+            OptHitAction::ConfirmResetAll => {
+                self.audio.play_button_click();
+                self.shulkds_options.confirm_reset = false;
                 let ev = self.ui.options.shulkds_reset_all_keys(&mut self.settings);
                 let _ = self.handle_option_events(ev);
             }
@@ -2484,6 +2643,7 @@ impl Game<'_> {
                 let _ = self.handle_option_events(ev);
             }
             OptHitAction::Row(idx) => {
+                self.shulkds_options.confirm_reset = false;
                 self.shulkds_options.focus_row = idx;
                 self.activate_shulkds_options_row(idx, false, fb);
             }
@@ -2506,6 +2666,10 @@ impl Game<'_> {
         match &row.kind {
             ShulkdsOptKind::Action { act_idx, .. } | ShulkdsOptKind::Toggle { act_idx, .. } => {
                 if let Some(act) = model.acts.get(*act_idx).cloned() {
+                    if matches!(act, Act::ResetKeys | Act::ResetPadKeys) {
+                        self.execute_shulkds_options_hit(OptHitAction::ResetAll);
+                        return;
+                    }
                     self.audio.play_button_click();
                     let ev = self.ui.options.shulkds_activate_act(
                         &mut self.settings,
@@ -2591,7 +2755,7 @@ impl Game<'_> {
             }
         } else {
             for (idx, row) in model.rows.iter().enumerate() {
-                let rh = row_height(row);
+                let rh = list_row_height(&self.gui.atlas, row, self.shulkds_options.list_bounds[2]);
                 if idx == target {
                     self.scroll_to_show(cy, rh, h);
                     return;
@@ -2627,6 +2791,15 @@ impl Game<'_> {
             }
             return false;
         }
+        if self.shulkds_options.confirm_reset {
+            // Only X says yes: A may still be going down from pressing the Reset All row.
+            self.execute_shulkds_options_hit(if matches!(button, Button::West) {
+                OptHitAction::ConfirmResetAll
+            } else {
+                OptHitAction::CancelResetAll
+            });
+            return true;
+        }
         let model = self
             .shulkds_options
             .last_model
@@ -2647,9 +2820,21 @@ impl Game<'_> {
             .unwrap_or(0);
         let fb = self.shulkds_options_framebuffer();
 
+        // Sliders of the root page fill a line; its tiles are two to one.
+        let sliders = if model.is_root {
+            let slider = |i: &&usize| matches!(model.rows[**i].kind, ShulkdsOptKind::Slider { .. });
+            selectable.iter().take_while(slider).count()
+        } else {
+            0
+        };
+
         match button {
             Button::DPadDown => {
-                let step = if model.is_root && cur_pos > 0 { 2 } else { 1 };
+                let step = if model.is_root && cur_pos >= sliders {
+                    2
+                } else {
+                    1
+                };
                 let next = (cur_pos + step).min(selectable.len() - 1);
                 if selectable[next] != self.shulkds_options.focus_row {
                     self.audio.play_ui_focus();
@@ -2659,8 +2844,17 @@ impl Game<'_> {
                 true
             }
             Button::DPadUp => {
-                let step = if model.is_root && cur_pos > 1 { 2 } else { 1 };
-                let next = cur_pos.saturating_sub(step);
+                let step = if model.is_root && cur_pos > sliders {
+                    2
+                } else {
+                    1
+                };
+                // On the top line of tiles with nothing over it, Up stays.
+                let next = if model.is_root && sliders == 0 && cur_pos < 2 {
+                    cur_pos
+                } else {
+                    cur_pos.saturating_sub(step)
+                };
                 if selectable[next] != self.shulkds_options.focus_row {
                     self.audio.play_ui_focus();
                 }
@@ -2758,11 +2952,28 @@ impl Game<'_> {
             }
             Button::East => {
                 self.audio.play_ui_back();
+                // From the results of the search over everything, to the menu it was asked on.
+                if model.page == Page::Main && !model.is_root {
+                    self.ui.options.shulkds_clear_search(&self.gui.atlas);
+                    return true;
+                }
                 let ev = self.ui.options.back(&mut self.settings);
                 let _ = self.handle_option_events(ev);
                 true
             }
             Button::North => {
+                if let Some(ShulkdsOptKind::Action { act_idx, .. }) = model
+                    .rows
+                    .get(self.shulkds_options.focus_row)
+                    .map(|row| &row.kind)
+                    && let Some(act) = model.acts.get(*act_idx)
+                    && self.ui.options.shulkds_unbind_pad(&mut self.settings, act)
+                {
+                    self.audio.play_button_click();
+                    let _ =
+                        self.handle_option_events(vec![horizon_client::options_ui::Event::Changed]);
+                    return true;
+                }
                 if self.ui.options.shulkds_search_supported() {
                     self.audio.play_button_click();
                     self.ui
@@ -2775,9 +2986,18 @@ impl Game<'_> {
             }
             Button::West => {
                 if self.ui.options.shulkds_can_reset_keys() {
-                    self.audio.play_button_click();
-                    let ev = self.ui.options.shulkds_reset_all_keys(&mut self.settings);
-                    let _ = self.handle_option_events(ev);
+                    // The focused binding only: Reset All is a row and a button that ask first.
+                    if let Some(ShulkdsOptKind::Action { act_idx, .. }) = model
+                        .rows
+                        .get(self.shulkds_options.focus_row)
+                        .map(|row| &row.kind)
+                        && let Some(act) = model.acts.get(*act_idx)
+                        && let Some(ev) =
+                            self.ui.options.shulkds_reset_bind(&mut self.settings, act)
+                    {
+                        self.audio.play_button_click();
+                        let _ = self.handle_option_events(ev);
+                    }
                     return true;
                 }
                 if self.ui.options.shulkds_can_undo_graphics() {
@@ -2847,24 +3067,16 @@ impl Game<'_> {
         self.shulkds_options.focus_row.hash(&mut h);
         (self.shulkds_options.scroll.round() as i32).hash(&mut h);
         self.shulkds_options.pointer_down.hash(&mut h);
+        self.shulkds_options.confirm_reset.hash(&mut h);
         self.shulkds_options.last_page_key.hash(&mut h);
         self.ui.options.shulkds_search_value().hash(&mut h);
         self.ui.options.shulkds_waiting_for_bind().hash(&mut h);
-        self.settings.render_distance.hash(&mut h);
-        self.settings.simulation_distance.hash(&mut h);
-        self.settings.clouds.hash(&mut h);
-        self.settings.particles.hash(&mut h);
+        // The rows as the top screen's draw just made them, whatever setting they show.
+        if let Some(model) = &self.shulkds_options.last_model {
+            format!("{:?}", model.rows).hash(&mut h);
+        }
         self.settings.language.hash(&mut h);
-        self.settings.horizon.lod_distance.hash(&mut h);
-        format!("{:?}", self.settings.horizon).hash(&mut h);
         format!("{:?}", self.settings.extras).hash(&mut h);
-        (self.settings.horizon.preset as u8).hash(&mut h);
-        (self.settings.fov.round() as i32).hash(&mut h);
-        (self.settings.gamma * 100.0).round().to_bits().hash(&mut h);
-        (self.settings.master_volume * 100.0)
-            .round()
-            .to_bits()
-            .hash(&mut h);
         h.finish()
     }
 }
@@ -2892,10 +3104,7 @@ mod tests {
         assert_eq!(root_tile_label("Video Settings..."), "Video");
         assert_eq!(root_tile_label("Skin Customization..."), "Skin");
         assert_eq!(root_tile_label("Horizon Settings..."), "CavernDS Settings");
-        assert_eq!(
-            root_tile_label("CavernDS Settings..."),
-            "CavernDS Settings"
-        );
+        assert_eq!(root_tile_label("CavernDS Settings..."), "CavernDS Settings");
     }
 
     #[test]
@@ -2949,8 +3158,8 @@ mod tests {
 
     #[test]
     fn abgr_colors_keep_expected_rgb_channels() {
-        assert_eq!(COL_TEXT_FOCUS.to_le_bytes(), [255, 255, 160, 255]);
-        assert_eq!(COL_GREEN.to_le_bytes(), [96, 186, 96, 255]);
-        assert_eq!(COL_STONE_BG.to_le_bytes(), [28, 28, 30, 240]);
+        assert_eq!(COL_TEXT_FOCUS.to_le_bytes(), [255, 224, 138, 255]);
+        assert_eq!(COL_GREEN.to_le_bytes(), [134, 201, 90, 255]);
+        assert_eq!(COL_STONE_BG.to_le_bytes(), [26, 41, 44, 240]);
     }
 }

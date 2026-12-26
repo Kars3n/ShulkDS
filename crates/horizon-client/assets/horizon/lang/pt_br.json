@@ -153,5 +153,16 @@
   "horizon.shulkds.hotbar.bottom": "Tela inf. (Baixo)",
   "horizon.shulkds.hotbar.top": "Tela inf. (Topo)",
   "horizon.shulkds.hotbar.classic": "Tela sup. (Clássica)",
-  "horizon.shulkds.check_updates": "Verificar atualizações"
+  "horizon.shulkds.check_updates": "Verificar atualizações",
+  "cavernds.menu.graphics": "Vídeo e gráficos",
+  "cavernds.menu.dual_screen": "Tela dupla",
+  "cavernds.menu.controls": "Controles",
+  "cavernds.menu.sound": "Som",
+  "cavernds.menu.gameplay": "Jogo e extras",
+  "cavernds.menu.packs_mods": "Pacotes e mods",
+  "cavernds.menu.accessibility": "Acessibilidade e idioma",
+  "cavernds.menu.chat_online": "Chat e online",
+  "cavernds.menu.skin": "Skin",
+  "cavernds.menu.support": "Sobre e suporte",
+  "cavernds.menu.gameplay.more": "Mais"
 }

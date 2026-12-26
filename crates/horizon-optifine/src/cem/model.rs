@@ -28,6 +28,9 @@ pub struct Bone {
     /// `ModelPart` x, y, z: the pivot in the parent's frame, vanilla pixels. Zero for a part,
     /// which keeps its vanilla part's pivot.
     pub pivot: [f32; 3],
+    /// The part of `pivot` its parent's `translate` adds, which animations don't count: a
+    /// submodel's `tx ty tz` are its own `translate`, inside the shifted content of its part.
+    pub offset: [f32; 3],
     /// `ModelPart` xRot, yRot, zRot in radians, on vanilla's axes.
     pub rotation: [f32; 3],
     pub quads: Vec<Quad>,
@@ -457,6 +460,7 @@ fn bone(def: &(impl Def + ?Sized), size: [f32; 2], top: bool, bake: &mut Bake) -
         bake.left -= sub.len();
         let mut child = bone(sub, size, false, bake);
         child.pivot = std::array::from_fn(|i| child.pivot[i] + offset[i]);
+        child.offset = offset;
         out.children.push(child);
     }
     out
@@ -723,6 +727,7 @@ mod tests {
         let brim = &model.parts[0].bone.children[0];
         assert_eq!(brim.id.as_deref(), Some("brim"));
         assert_eq!(brim.pivot, [0.0, 0.0, 0.0]);
+        assert_eq!(brim.offset, [0.0, 24.0, 0.0]);
         let r = std::f32::consts::FRAC_PI_2;
         assert_eq!(brim.rotation, [-r, 0.0, r / 2.0]);
         let ys: Vec<f32> = brim

@@ -12,6 +12,9 @@ use std::{
     time::Instant,
 };
 
+/// Shared by stock buttons and the dual-screen menu's custom labels.
+pub const FOCUS_TEXT: u32 = horizon_theme::abgr(horizon_theme::TORCH, 255);
+
 /// `GuiSpriteScaling.NineSlice`: the sprite's size in GUI pixels, whatever
 /// its texture's resolution, its borders (left, top, right, bottom) in the
 /// same units, and whether the edges and centre stretch rather than tile.
@@ -693,7 +696,7 @@ pub fn button_as(
     nine_slice(batch, atlas, &sprite, x, y, w, h, u32::MAX);
     let color = match pressed_label() {
         Some(rgb) if active && hover => rgba((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 255),
-        _ if active && hover => rgba(255, 255, 160, 255),
+        _ if active && hover => FOCUS_TEXT,
         _ if active => rgba(255, 255, 255, 255),
         _ => rgba(160, 160, 160, 255),
     };

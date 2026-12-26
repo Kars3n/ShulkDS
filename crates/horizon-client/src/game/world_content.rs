@@ -143,6 +143,30 @@ pub(super) fn running() -> BTreeSet<String> {
         .clone()
 }
 
+/// The mods this process loaded that add no blocks or items: no world is tied to them, so they
+/// are on in every world. None before the first load.
+fn untied_cell() -> &'static Mutex<Option<BTreeSet<String>>> {
+    static UNTIED: OnceLock<Mutex<Option<BTreeSet<String>>>> = OnceLock::new();
+    UNTIED.get_or_init(Default::default)
+}
+pub(super) fn set_untied(ids: BTreeSet<String>) {
+    *untied_cell().lock().unwrap_or_else(PoisonError::into_inner) = Some(ids);
+}
+pub(super) fn untied() -> Option<BTreeSet<String>> {
+    untied_cell()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+/// `set` without the mods no world is tied to (a world's file may name one that added blocks once).
+pub(super) fn tied_only(mut set: BTreeSet<String>) -> BTreeSet<String> {
+    if let Some(untied) = untied() {
+        set.retain(|id| !untied.contains(id));
+    }
+    set
+}
+
 fn world_dir(folder: &str) -> PathBuf {
     std::env::current_dir()
         .unwrap_or_default()
@@ -195,7 +219,7 @@ pub(super) fn entry(folder: &str) -> Entry {
     let kept = recorded(folder);
     decide(
         folder,
-        kept.clone().unwrap_or_else(enabled),
+        tied_only(kept.clone().unwrap_or_else(enabled)),
         &running(),
         installed().as_ref(),
         next_start(),

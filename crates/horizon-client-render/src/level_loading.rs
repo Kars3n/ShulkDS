@@ -322,7 +322,7 @@ pub fn smooth(smoothed: f32, progress: f32) -> f32 {
 
 /// `ARGB.opaque` as the batch's RGBA.
 pub const fn opaque(rgb: u32) -> u32 {
-    0xFF00_0000 | (rgb & 0xFF) << 16 | (rgb & 0xFF00) | (rgb >> 16 & 0xFF)
+    horizon_theme::abgr(rgb, 255)
 }
 
 /// `LoadingOverlay.LOGO_BACKGROUND_COLOR` (RGB: 239, 50, 61).
@@ -387,10 +387,10 @@ pub fn draw(
 
 /// `LoadingOverlay.MOJANG_STUDIOS_LOGO_LOCATION`, from the player's own resources.
 pub const MOJANG_STUDIOS_LOGO: &str = "gui/title/mojangstudios";
-/// CavernDS splash/loading logo (`#102E30` background).
+/// CavernDS splash/loading logo.
 pub const SHULKDS_LOADING_LOGO: &str = "shulkds/logo_loading";
-/// CavernDS splash/loading background (`#102E30`, ABGR `u32`).
-pub const SHULKDS_LOADING_BACKGROUND: u32 = 0xFF30_2E10;
+/// Match the Android splash and setup screens.
+pub const SHULKDS_LOADING_BACKGROUND: u32 = opaque(horizon_theme::DARK.page);
 
 /// `LoadingOverlay.extractRenderState`'s logo on a GUI `w` x `h`: the left
 /// half's corner, then each half's width and height.
@@ -484,7 +484,7 @@ pub fn draw_loading_overlay(
     );
 }
 
-/// CavernDS loading overlay: `#102E30` background matching the Android splash
+/// CavernDS loading overlay: background matching the Android splash
 /// screen, centered `shulkds/logo_loading`, progress bar, and status line.
 pub fn draw_shulkds_loading_overlay(
     batch: &mut HudBatch,
@@ -530,7 +530,8 @@ pub fn draw_shulkds_loading_overlay_alpha(
         bar_y + 5,
     ];
     let filled = (((x1 - x0) - 2) as f32 * progress.clamp(0.0, 1.0)).ceil() as i32;
-    fill_corners(batch, atlas, [x0 + 2, y0 + 2, x0 + filled, y1 - 2], tint);
+    let fill = horizon_theme::abgr(horizon_theme::DARK.accent, alpha_u8);
+    fill_corners(batch, atlas, [x0 + 2, y0 + 2, x0 + filled, y1 - 2], fill);
     fill_corners(batch, atlas, [x0 + 1, y0, x1 - 1, y0 + 1], tint);
     fill_corners(batch, atlas, [x0 + 1, y1, x1 - 1, y1 - 1], tint);
     fill_corners(batch, atlas, [x0, y0, x0 + 1, y1], tint);

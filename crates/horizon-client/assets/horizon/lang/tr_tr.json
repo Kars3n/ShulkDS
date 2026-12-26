@@ -38,7 +38,7 @@
   "horizon.pages.graphics_advanced.tooltip": "CavernDS'a özel olanlar da dahil tüm grafik ayarları ve bunların performansa etkileri.",
   "horizon.pages.controller.tooltip": "Kontrolcüler: düğmeler, analog çubuklar, titreşim ve menü gezinmesi.",
   "horizon.pages.extras.tooltip": "İsteğe bağlı özellikler. Varsayılan olarak hepsi kapalıdır; etkinleştirene kadar oyun vanilla hâlinde kalır.",
-  "horizon.pages.agent.tooltip": "Kendi yapay zekâ asistanınızın oyunu oynamasını sağlayın: Bu bilgisayardaki horizon-ctl ve MCP istemcileri.",
+  "horizon.pages.agent.tooltip": "Kendi yapay zekâ asistanınızın oyunu oynamasını sağlayın: Bu cihazdaki horizon-ctl ve MCP istemcileri.",
   "horizon.pages.shader_packs.tooltip": "shaderpacks klasöründeki gölgelendirici paketleri: CavernDS'a özel olanlar ve shaders/ biçimindekiler. Aynı anda yalnızca bir paket çalışabilir.",
   "horizon.pages.mods.tooltip": "horizon-mods klasöründeki CavernDS modları. Her mod yalıtılmış bir ortamda çalışır ve siz etkinleştirene kadar kapalı kalır.",
   "horizon.pages.open.graphics": "Grafikler...",
@@ -232,5 +232,16 @@
   "horizon.shulkds.hotbar.bottom": "Alt Ekran (Alt)",
   "horizon.shulkds.hotbar.top": "Alt Ekran (Üst)",
   "horizon.shulkds.hotbar.classic": "Üst Ekran (Klasik)",
-  "horizon.shulkds.check_updates": "Güncellemeleri Denetle"
+  "horizon.shulkds.check_updates": "Güncellemeleri Denetle",
+  "cavernds.menu.graphics": "Video ve Grafik",
+  "cavernds.menu.dual_screen": "Çift Ekran",
+  "cavernds.menu.controls": "Kontroller",
+  "cavernds.menu.sound": "Ses",
+  "cavernds.menu.gameplay": "Oynanış ve Ekstralar",
+  "cavernds.menu.packs_mods": "Paketler ve Modlar",
+  "cavernds.menu.accessibility": "Erişilebilirlik ve Dil",
+  "cavernds.menu.chat_online": "Sohbet ve Çevrim İçi",
+  "cavernds.menu.skin": "Görünüm",
+  "cavernds.menu.support": "Hakkında ve Destek",
+  "cavernds.menu.gameplay.more": "Daha Fazla"
 }

@@ -352,81 +352,14 @@ impl Game<'_> {
             }
         } else if button == Button::Start {
             return if down { self.pad_back() } else { Ok(()) };
-        } else if self.shulkds.config.enabled
-            && self.screen == Screen::Playing
-            && self.title.is_none()
-            && matches!(button, Button::North | Button::West)
-        {
-            if down && !self.spectator() {
-                if button == Button::North {
-                    if !self.open_ridden_mount_menu() {
-                        if self.creative {
-                            self.reset_inventory_clicks();
-                            self.recipe_ui.reset_screen();
-                            self.screen = Screen::Creative;
-                            self.refresh_creative_tabs();
-                            self.creative_screen.reopen();
-                            self.refresh_saved_hotbars();
-                            self.capture(false);
-                            self.release_use_for_keybind_screen();
-                        } else if self.use_classic_inventory() {
-                            self.reset_inventory_clicks();
-                            self.recipe_ui.reset_screen();
-                            self.craft_size = 2;
-                            self.craft_table = None;
-                            self.legacy_crafting.pocket_crafting = false;
-                            self.screen = Screen::Inventory;
-                            self.capture(false);
-                            self.release_use_for_keybind_screen();
-                        } else if self.shulkds.dashboard.active_tab
-                            != horizon_client::dual_screen::DashboardTab::Inventory
-                        {
-                            self.return_shulkds_carried_to_inventory();
-                            self.shulkds.dashboard.active_tab =
-                                horizon_client::dual_screen::DashboardTab::Inventory;
-                            self.shulkds.dashboard.focus_index = 0;
-                        }
-                    }
-                } else if self.creative {
-                    self.reset_inventory_clicks();
-                    self.recipe_ui.reset_screen();
-                    self.screen = Screen::Creative;
-                    self.refresh_creative_tabs();
-                    self.creative_screen.reopen();
-                    self.refresh_saved_hotbars();
-                    self.capture(false);
-                    self.release_use_for_keybind_screen();
-                } else {
-                    self.reset_inventory_clicks();
-                    self.recipe_ui.reset_screen();
-                    self.craft_size = 2;
-                    self.craft_table = None;
-                    self.legacy_crafting.pocket_crafting = !self.use_classic_crafting();
-                    self.screen = Screen::Inventory;
-                    self.capture(false);
-                    self.release_use_for_keybind_screen();
-                }
-            }
-            return Ok(());
         } else if button == Button::DPadRight
             && self.screen == Screen::Playing
             && self.title.is_none()
             && self.is_on_shulk_server()
+            && self.settings.controller.actions_of(button).is_empty()
         {
             if down {
                 self.open_shulkds_server_menu();
-            }
-            return Ok(());
-        } else if button == Button::Select && self.screen == Screen::Playing && self.title.is_none()
-        {
-            if down {
-                self.pad.radial.open = true;
-                self.pad.radial.selected = None;
-            } else if self.pad.radial.open {
-                self.pad.radial.open = false;
-                if let Some(slice) = self.pad.radial.selected.take() {
-                    self.execute_radial_action(slice);
-                }
             }
             return Ok(());
         }
@@ -443,6 +376,35 @@ impl Game<'_> {
     fn pad_action(&mut self, action: &str, down: bool) -> Result<()> {
         match action {
             gamepad::ZOOM => Ok(()),
+            gamepad::QUICK_WHEEL => {
+                let playing = self.screen == Screen::Playing && self.title.is_none();
+                if down {
+                    self.pad.radial.open = playing;
+                    self.pad.radial.selected = None;
+                } else if std::mem::take(&mut self.pad.radial.open)
+                    && let Some(slice) = self.pad.radial.selected.take()
+                    && playing
+                {
+                    self.execute_radial_action(slice);
+                }
+                Ok(())
+            }
+            gamepad::CRAFTING => {
+                if down && self.screen == Screen::Playing && self.title.is_none() {
+                    self.pad_open_crafting();
+                }
+                Ok(())
+            }
+            "key.inventory"
+                if self.shulkds.config.enabled
+                    && self.screen == Screen::Playing
+                    && self.title.is_none() =>
+            {
+                if down {
+                    self.pad_open_inventory();
+                }
+                Ok(())
+            }
             gamepad::HOTBAR_PREVIOUS | gamepad::HOTBAR_NEXT => {
                 if down && self.screen == Screen::Playing {
                     self.selected =
@@ -490,6 +452,60 @@ impl Game<'_> {
                 }
             }
         }
+    }
+
+    /// The inventory with two screens: the lower screen's tab, or the creative or classic screen.
+    fn pad_open_inventory(&mut self) {
+        if self.spectator() || self.open_ridden_mount_menu() {
+            return;
+        }
+        if self.creative {
+            self.pad_open_creative();
+        } else if self.use_classic_inventory() {
+            self.pad_open_inventory_screen(false);
+        } else if self.shulkds.dashboard.active_tab
+            != horizon_client::dual_screen::DashboardTab::Inventory
+        {
+            self.return_shulkds_carried_to_inventory();
+            self.shulkds.dashboard.active_tab =
+                horizon_client::dual_screen::DashboardTab::Inventory;
+            self.shulkds.dashboard.focus_index = 0;
+        }
+    }
+
+    /// The crafting menu: the console one with two screens, unless the classic one is chosen.
+    fn pad_open_crafting(&mut self) {
+        if self.spectator() {
+            return;
+        }
+        if self.creative {
+            self.pad_open_creative();
+        } else {
+            let console = self.shulkds.config.enabled && !self.use_classic_crafting();
+            self.pad_open_inventory_screen(console);
+        }
+    }
+
+    fn pad_open_creative(&mut self) {
+        self.reset_inventory_clicks();
+        self.recipe_ui.reset_screen();
+        self.screen = Screen::Creative;
+        self.refresh_creative_tabs();
+        self.creative_screen.reopen();
+        self.refresh_saved_hotbars();
+        self.capture(false);
+        self.release_use_for_keybind_screen();
+    }
+
+    fn pad_open_inventory_screen(&mut self, pocket_crafting: bool) {
+        self.reset_inventory_clicks();
+        self.recipe_ui.reset_screen();
+        self.craft_size = 2;
+        self.craft_table = None;
+        self.legacy_crafting.pocket_crafting = pocket_crafting;
+        self.screen = Screen::Inventory;
+        self.capture(false);
+        self.release_use_for_keybind_screen();
     }
 
     /// B and Start: what Escape does where the pad is.

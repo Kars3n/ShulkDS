@@ -245,17 +245,26 @@ fn android_utility_sprites(images: &[PackedImage]) -> Vec<PackedImage> {
 
 const SHULKDS_DIM_SPRITE_SIZE: usize = 14;
 
-/// Tints the default grey `widget/button` sprite into classic Minecraft's
-/// purplish-blue highlighted button while keeping its 1px black outline intact.
+/// Shade both the original stone texture and the dashboard's fallback bevel
+/// with the same grass tint. A light texel (224) maps to the full accent.
+pub const fn highlighted_stone([r, g, b, a]: [u8; 4]) -> u32 {
+    let [red, green, blue, _] = horizon_theme::abgr(horizon_theme::DARK.accent, 255).to_le_bytes();
+    const fn tint(channel: u8, accent: u8) -> u8 {
+        let value = (channel as u16 * accent as u16 + 112) / 224;
+        if value > 255 { 255 } else { value as u8 }
+    }
+    u32::from_le_bytes([tint(r, red), tint(g, green), tint(b, blue), a])
+}
+
+/// Keep the original outline, transparency and stone texture of `widget/button`.
 fn shulkds_classic_button_highlighted(src: &[u8]) -> Vec<u8> {
     let mut out = src.to_vec();
     for px in out.chunks_exact_mut(4) {
         if px[3] == 0 || (px[0] < 24 && px[1] < 24 && px[2] < 24) {
             continue;
         }
-        px[0] = ((f32::from(px[0]) * 1.06).round() as u16).min(255) as u8;
-        px[1] = ((f32::from(px[1]) * 1.18).round() as u16).min(255) as u8;
-        px[2] = ((f32::from(px[2]) * 1.75).round() as u16).min(255) as u8;
+        let color = highlighted_stone([px[0], px[1], px[2], px[3]]);
+        px.copy_from_slice(&color.to_le_bytes());
     }
     out
 }
@@ -2244,10 +2253,6 @@ impl HudAtlas {
             (
                 "shulkds/server_logo",
                 include_bytes!("../assets/shulkds/server_logo.png"),
-            ),
-            (
-                "shulkds/featured_server_icon",
-                include_bytes!("../assets/shulkds/featured_server_icon.png"),
             ),
             (
                 "shulkds/logo_loading",
@@ -6323,8 +6328,9 @@ texture=wide",
         ];
         let tinted = shulkds_classic_button_highlighted(&src);
         assert_eq!(&tinted[0..4], &[0, 0, 0, 255]);
-        assert!(tinted[6] > tinted[5] && tinted[5] > tinted[4]);
-        assert!(tinted[10] > tinted[9] && tinted[9] > tinted[8]);
+        assert_eq!(&tinted[4..8], &[66, 100, 45, 255]);
+        assert_eq!(&tinted[8..12], &[102, 153, 68, 255]);
+        assert!(horizon_theme::contrast(horizon_theme::TORCH, 0x42642d) >= 4.5);
         assert_eq!(&tinted[12..16], &[0, 0, 0, 0]);
     }
 }

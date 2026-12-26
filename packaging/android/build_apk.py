@@ -241,11 +241,12 @@ def link_resources(aapt2, android_jar, out, assets, variant, abi=ABI):
     res = out / "res"
     shutil.rmtree(res, ignore_errors=True)
     shutil.copytree(HERE / "res", res)
-    # Android scales the high-density Cavern artwork for smaller launchers.
-    icons = res / "mipmap-xxxhdpi"
-    icons.mkdir()
-    for name in ("ic_launcher.png", "ic_launcher_foreground.png"):
-        shutil.copyfile(ROOT / "packaging/icons/cavernds" / icons.name / name, icons / name)
+    # Use each supplied pixel-art density so the launcher needs no extra scaling.
+    for density in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"):
+        icons = res / f"mipmap-{density}"
+        icons.mkdir()
+        for name in ("ic_launcher.png", "ic_launcher_foreground.png"):
+            shutil.copyfile(ROOT / "packaging/icons/cavernds" / icons.name / name, icons / name)
     shortcuts = res / "xml" / "shortcuts.xml"
     shortcuts.write_text(shortcuts.read_text(encoding="utf-8").replace("@APPLICATION_ID@", application_id), encoding="utf-8")
     # Match the setup dialogs without loading Rust or the game's renderer.
@@ -254,7 +255,7 @@ def link_resources(aapt2, android_jar, out, assets, variant, abi=ABI):
     colors = dict(re.findall(r"(\w+): 0x([0-9a-fA-F]{6})", dark))
     entries = "\n".join(
         f'<color name="starling_{name}">#{colors[name]}</color>'
-        for name in ("page", "rule", "ink", "ink_soft", "accent", "on_accent")
+        for name in ("page", "surface", "rule", "ink", "ink_soft", "muted", "accent", "on_accent", "danger")
     )
     (res / "values/starling-colors.xml").write_text(f"<resources>\n{entries}\n</resources>\n", encoding="utf-8")
     compiled = out / "compiled"

@@ -3,7 +3,7 @@
 //! generated from [`css`] by `cargo run -p xtask -- tokens`, which the site's build reads from main). Change a value here and all three
 //! follow. The system is described in `docs/design-system.md`.
 //!
-//! Cool neutrals in two appearances and one violet accent; Geist and Geist Mono, bundled here
+//! Cavern's stone neutrals and grass accent in two appearances; Geist and Geist Mono, bundled here
 //! under the SIL Open Font License (`fonts/OFL-Geist.txt`). The launcher's night look and its
 //! Bricolage Grotesque are in [`night`]. Colours are `0xRRGGBB`; sizes
 //! are in logical pixels.
@@ -381,35 +381,44 @@ pub struct Palette {
     pub dark: bool,
 }
 
+/// Convert an RGB theme colour to the HUD's little-endian RGBA vertex format.
+pub const fn abgr(rgb: u32, alpha: u8) -> u32 {
+    u32::from_le_bytes([(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, alpha])
+}
+
+/// The cave icon's torch, used for focused labels on stone buttons.
+pub const TORCH: u32 = 0xffe08a;
+
 pub const LIGHT: Palette = Palette {
-    page: 0xfafafc,
-    plate_soft: 0xf3f3f8,
-    plate: 0xebecf4,
+    page: 0xf8faf8,
+    plate_soft: 0xf0f4f1,
+    plate: 0xe5ebe7,
     surface: 0xffffff,
-    rule: 0xe2e3ea,
-    ink: 0x16181f,
-    ink_soft: 0x3b3e49,
-    muted: 0x646875,
-    accent: 0x5b3fd6,
+    rule: 0xd8e1dd,
+    ink: 0x0f191c,
+    ink_soft: 0x3a4648,
+    muted: 0x596860,
+    accent: 0x38691f,
     on_accent: 0xffffff,
     danger: 0xb4372a,
-    success: 0x1d7a48,
+    success: 0x186c46,
     dark: false,
 };
 
+/// Match the deepest rock, stone ledge and grass of the Cavern app icon.
 pub const DARK: Palette = Palette {
-    page: 0x0d0e13,
-    plate_soft: 0x181a22,
-    plate: 0x20222c,
-    surface: 0x16181f,
-    rule: 0x24262f,
-    ink: 0xecedf3,
-    ink_soft: 0xc5c7d1,
-    muted: 0x8b8f9c,
-    accent: 0x9a86ff,
-    on_accent: 0x0d0e13,
-    danger: 0xf07a68,
-    success: 0x45c27a,
+    page: 0x0f191c,
+    plate_soft: 0x192529,
+    plate: 0x223034,
+    surface: 0x1a292c,
+    rule: 0x3a4648,
+    ink: 0xf1f7f3,
+    ink_soft: 0xc5d2cf,
+    muted: 0x9baea9,
+    accent: 0x86c95a,
+    on_accent: 0x0f191c,
+    danger: 0xf98778,
+    success: 0x62d39d,
     dark: true,
 };
 
@@ -528,7 +537,7 @@ pub const VEIL: f32 = 0.90;
 /// The title's home page shows more of the world; its text is `ink` and `ink_soft` only.
 pub const HOME_VEIL: f32 = 0.80;
 /// Muted text over the veiled backdrop: the dark palette's `muted`, lifted so it holds AA there.
-pub const BACKDROP_MUTED: u32 = 0x9fa3ae;
+pub const BACKDROP_MUTED: u32 = 0xa9bbb6;
 /// The brightest backdrop the veils are measured against: a light grey of luminance 0.77,
 /// brighter than the snowiest title panorama measured (0.49) and a sunlit world.
 pub const BRIGHT_BACKDROP: u32 = 0xe3e3e3;

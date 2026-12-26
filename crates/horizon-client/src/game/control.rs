@@ -914,6 +914,8 @@ impl Game<'_> {
                     "horizon" => Page::Horizon,
                     "agent" => Page::Agent,
                     "skin" => Page::Skin,
+                    "packs-mods" => Page::PacksMods,
+                    "support" => Page::Support,
                     other => return Err(format!("unknown options page {other}").into()),
                 };
                 if self.screen == Screen::Playing && self.title.is_none() {

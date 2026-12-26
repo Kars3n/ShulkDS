@@ -2,16 +2,14 @@
 //! colours and the controls it draws with. The screen (`graphics_ui`) only
 //! lays out rows and handles input; a menu theme replaces this module.
 //!
-//! It takes the design system's Blocks palette (`horizon_theme::BLOCKS_DARK`,
-//! `docs/design-system.md`) in a lighter form: square panels of dark glass
-//! with a thin edge, so the world shows through, flat controls, and the violet
-//! face on the one main button, in vanilla's font.
+//! Cavern's colours on the original square glass panels and flat controls.
+//! The main button uses the darker grass shade under vanilla's white lettering.
 use crate::{
     hud::{HudAtlas, HudBatch},
     text::Text,
     ui,
 };
-use horizon_theme::BLOCKS_DARK as B;
+use horizon_theme::{abgr as hex, DARK as B, LIGHT, TORCH};
 
 /// What a setting costs in frame time, shown with its description.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,16 +36,12 @@ impl Cost {
         match self {
             Cost::None => B.ink_soft,
             Cost::Low | Cost::Saves => B.success,
-            Cost::Medium => B.warn,
+            Cost::Medium => TORCH,
             Cost::High => B.danger,
         }
     }
 }
 
-/// `0xRRGGBB` and an alpha in the HUD's colour encoding.
-const fn hex(c: u32, a: u8) -> u32 {
-    (a as u32) << 24 | (c & 0xff) << 16 | (c >> 8 & 0xff) << 8 | (c >> 16 & 0xff)
-}
 /// The plate and the strip: the page's dark, see-through, so the world shows behind them.
 const GLASS: u32 = hex(B.page, 118);
 /// Their 1 px edge.
@@ -62,18 +56,18 @@ pub const OPEN: u32 = hex(B.ink, 26);
 pub const HEAD_RULE: u32 = hex(B.ink, 31);
 pub const ROW_RULE: u32 = hex(B.ink, 15);
 /// Fields, boxes and the value stepper: sunk, see-through.
-const WELL: u32 = hex(B.outline, 102);
+const WELL: u32 = hex(B.page, 102);
 /// A button, a slider's track, the scroller's thumb.
 const BUTTON: u32 = hex(B.ink, 20);
 const BUTTON_HOVER: u32 = hex(B.ink, 41);
 const TRACK: u32 = hex(B.ink, 64);
 const HANDLE: u32 = hex(B.ink, 255);
 /// The one main button.
-const FACE: u32 = hex(B.face, 255);
-const FACE_HOVER: u32 = hex(0x6a50e6, 255);
+const FACE: u32 = hex(LIGHT.accent, 255);
+const FACE_HOVER: u32 = hex(0x417727, 255);
 /// A tick box's edge when off.
 const BOX_EDGE: u32 = hex(B.ink_soft, 89);
-const OUTLINE: u32 = hex(B.outline, 255);
+const OUTLINE: u32 = hex(B.page, 255);
 pub const ACCENT: u32 = hex(B.accent, 255);
 /// Vanilla's white text, and its grey for what can't be used now.
 pub const WHITE: u32 = u32::MAX;
@@ -187,7 +181,7 @@ fn tick(batch: &mut HudBatch, atlas: &HudAtlas, x: f32, y: f32, color: u32) {
     }
 }
 /// A flat button with its label centred: Undo, Calibrate..., and Done in the
-/// violet (`primary`). Pointed at or focused, vanilla's white edge.
+/// grass green (`primary`). Pointed at or focused, vanilla's white edge.
 pub fn button(
     batch: &mut HudBatch,
     atlas: &HudAtlas,

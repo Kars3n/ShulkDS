@@ -9,6 +9,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 
+use crate::options_ui::{PACKS_MENU, SHADERS_MENU};
+
 /// Where files to import arrive.
 pub fn inbox_dir() -> PathBuf {
     crate::logging::private_home().join("import-inbox")
@@ -186,9 +188,9 @@ pub fn install(path: &Path, name: &str, places: &Places) -> Result<Installed, St
                 extract_into(path, &prefix, &unique(&dir, &title, ""), &[]).map_err(fail)?;
             }
             let turn_on = match kind {
-                Kind::ResourcePack => "turn it on in Options > Resource Packs",
-                Kind::DataPack => "pick it in Create New World > More > Data Packs",
-                _ => "pick it in Video Settings > Shader Pack",
+                Kind::ResourcePack => format!("turn it on in {PACKS_MENU} > Resource Packs"),
+                Kind::DataPack => "pick it in Create New World > More > Data Packs".to_owned(),
+                _ => format!("pick it in {SHADERS_MENU}"),
             };
             format!("{what} \"{title}\" added: {turn_on}")
         }
@@ -208,7 +210,7 @@ pub fn install(path: &Path, name: &str, places: &Places) -> Result<Installed, St
                 extract_into(path, &prefix, &unique(&dir, &title, ""), &[]).map_err(fail)?;
             }
             format!(
-                "Mod \"{title}\" added: turn it on in Options > Mods, or, if it adds blocks or items, pick it for a new world in Create New World > More > Mods & Data Packs"
+                "Mod \"{title}\" added: turn it on in {PACKS_MENU} > Mods, or, if it adds blocks or items, pick it for a new world in Create New World > More > Mods & Data Packs"
             )
         }
         Kind::NativeMod => {
@@ -218,7 +220,7 @@ pub fn install(path: &Path, name: &str, places: &Places) -> Result<Installed, St
             let dir = places.game.join("horizon-native-mods");
             fs::create_dir_all(&dir).map_err(fail)?;
             copy_file(path, &dir.join(format!("{id}.hnmod"))).map_err(fail)?;
-            format!("Native mod \"{id}\" added: compile it in Options > Mods")
+            format!("Native mod \"{id}\" added: compile it in {PACKS_MENU} > Mods")
         }
         Kind::Resources => {
             install_resources(path, &prefix, &places.resources)?;

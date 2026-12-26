@@ -38,7 +38,7 @@
   "horizon.pages.graphics_advanced.tooltip": "Todos los ajustes gráficos, incluidos los de CavernDS, con lo que cuesta cada uno.",
   "horizon.pages.controller.tooltip": "Mandos: sus botones, palancas, vibración y navegación de menús.",
   "horizon.pages.extras.tooltip": "Añadidos opcionales, todos desactivados por defecto: el juego sigue siendo vanilla hasta que actives uno.",
-  "horizon.pages.agent.tooltip": "Deja que tu propio agente de IA juegue: horizon-ctl y clientes MCP en este equipo.",
+  "horizon.pages.agent.tooltip": "Deja que tu propio agente de IA juegue: horizon-ctl y clientes MCP en este dispositivo.",
   "horizon.pages.shader_packs.tooltip": "Paquetes de shaders de la carpeta shaderpacks: los propios de CavernDS y los del formato shaders/. Se ejecuta uno a la vez.",
   "horizon.pages.mods.tooltip": "Mods hechos para CavernDS, de la carpeta horizon-mods. Cada uno se ejecuta en un entorno aislado y sigue apagado hasta que lo actives.",
   "horizon.pages.open.graphics": "Gráficos...",
@@ -237,5 +237,16 @@
   "horizon.shulkds.hotbar.bottom": "Pantalla inf. (Abajo)",
   "horizon.shulkds.hotbar.top": "Pantalla inf. (Arriba)",
   "horizon.shulkds.hotbar.classic": "Pantalla sup. (Clásica)",
-  "horizon.shulkds.check_updates": "Buscar actualizaciones"
+  "horizon.shulkds.check_updates": "Buscar actualizaciones",
+  "cavernds.menu.graphics": "Vídeo y gráficos",
+  "cavernds.menu.dual_screen": "Doble pantalla",
+  "cavernds.menu.controls": "Controles",
+  "cavernds.menu.sound": "Sonido",
+  "cavernds.menu.gameplay": "Juego y extras",
+  "cavernds.menu.packs_mods": "Paquetes y mods",
+  "cavernds.menu.accessibility": "Accesibilidad e idioma",
+  "cavernds.menu.chat_online": "Chat y en línea",
+  "cavernds.menu.skin": "Aspecto",
+  "cavernds.menu.support": "Información y ayuda",
+  "cavernds.menu.gameplay.more": "Más"
 }

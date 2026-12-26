@@ -12621,8 +12621,9 @@ impl Game<'_> {
                     // Not opened (a save would turn their blocks into air): the title says why.
                     let message = format!(
                         "This world plays with {}, which did not load. Put it back in the mods \
-                         folder or turn it on in Options > Mods, then open the world again.",
-                        world_content::names(&missing)
+                         folder or turn it on in {} > Mods, then open the world again.",
+                        world_content::names(&missing),
+                        horizon_client::options_ui::PACKS_MENU
                     );
                     log::warn!("Horizon: {folder}: {message}");
                     let saves = std::env::current_dir()?.join("saves");
@@ -12642,8 +12643,10 @@ impl Game<'_> {
             // creates it then (once: a second time they did not load, and the title says so).
             let running = world_content::running();
             let chosen = create
-                .and_then(|o| o.mods.as_ref())
-                .filter(|chosen| **chosen != running);
+                .and_then(|o| o.mods.clone())
+                .map(world_content::tied_only)
+                .filter(|chosen| *chosen != running);
+            let chosen = chosen.as_ref();
             let again = world_content::next_start().is_some_and(|n| n.world == folder);
             let missing: std::collections::BTreeSet<String> = chosen
                 .map(|chosen| chosen.difference(&running).cloned().collect())
@@ -12668,8 +12671,9 @@ impl Game<'_> {
                 }
                 let message = format!(
                     "This world was to be made with {}, which did not load. Look at it in \
-                     Options > Mods, then create the world again.",
-                    world_content::names(&missing)
+                     {} > Mods, then create the world again.",
+                    world_content::names(&missing),
+                    horizon_client::options_ui::PACKS_MENU
                 );
                 log::warn!("Horizon: {folder}: {message}");
                 let saves = std::env::current_dir()?.join("saves");
@@ -15789,7 +15793,7 @@ impl Game<'_> {
             let color = if !active {
                 rgba(160, 160, 160, 255)
             } else if hover {
-                rgba(255, 255, 160, 255)
+                horizon_client::ui::FOCUS_TEXT
             } else {
                 u32::MAX
             };
@@ -17998,6 +18002,10 @@ fn shulkds_desktop_window_logical_size(
         .max(0.5);
     let [pw, ph] = shulkds_clamp_panel_to_monitor(monitor, target_px);
     winit::dpi::LogicalSize::new(f64::from(pw) / scale, f64::from(ph) / scale)
+}
+
+fn dual_screen_enabled() -> bool {
+    horizon_client::gamepad::dual_screen()
 }
 
 impl ApplicationHandler for Game<'_> {
@@ -20485,7 +20493,7 @@ impl<'a> Game<'a> {
             .unwrap_or_else(|| GameCpuResources::load(&root))?;
         let world = World::new(res.facts().air, 0);
         let shulkds_config = horizon_client::dual_screen::DualScreenConfig {
-            enabled: std::env::var("SHULKDS_DISABLED").as_deref() != Ok("1"),
+            enabled: dual_screen_enabled(),
             mode: options
                 .shulkds_mode
                 .unwrap_or(horizon_client::dual_screen::DualScreenMode::Emulated),
@@ -22968,9 +22976,7 @@ impl Loading {
         }
         horizon_client::hud::GUI_SCALE.store(self.settings.gui_scale, Ordering::Relaxed);
         horizon_client::hud::set_shulkds_dark_mode(self.settings.extras.shulkds_dark_mode);
-        horizon_client::hud::set_shulkds_ui_active(
-            std::env::var("SHULKDS_DISABLED").as_deref() != Ok("1"),
-        );
+        horizon_client::hud::set_shulkds_ui_active(dual_screen_enabled());
         self.window = Some(window);
     }
     /// The window is going away (Android): its surface goes with it, and the log is flushed
@@ -23131,9 +23137,7 @@ impl Loading {
             Ok(r) => {
                 horizon_client::hud::GUI_SCALE.store(self.settings.gui_scale, Ordering::Relaxed);
                 horizon_client::hud::set_shulkds_dark_mode(self.settings.extras.shulkds_dark_mode);
-                horizon_client::hud::set_shulkds_ui_active(
-                    std::env::var("SHULKDS_DISABLED").as_deref() != Ok("1"),
-                );
+                horizon_client::hud::set_shulkds_ui_active(dual_screen_enabled());
                 self.renderer = Some(r);
             }
             Err(e) => self.error = Some(e),

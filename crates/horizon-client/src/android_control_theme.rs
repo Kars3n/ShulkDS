@@ -14,6 +14,7 @@
 //! function draws and hit-tests, so they never disagree.
 use crate::hud::{HudAtlas, HudBatch, Rect};
 use ab_glyph::{Font as _, FontRef, PxScale, ScaleFont as _};
+use horizon_theme::{DARK, LIGHT};
 use std::{cell::RefCell, collections::HashMap, path::Path};
 
 /// A Horizon-only preference from `horizon.txt` beside `options.txt`
@@ -31,9 +32,7 @@ pub fn preference(dir: &Path, key: &str) -> Option<String> {
 /// translucent plates the overlays draw over the game.
 pub mod color {
     use horizon_theme::DARK as P;
-    pub const fn hex(c: u32, a: u8) -> u32 {
-        (a as u32) << 24 | (c & 0xff) << 16 | (c >> 8 & 0xff) << 8 | (c >> 16 & 0xff)
-    }
+    pub use horizon_theme::abgr as hex;
     /// The page, under every veil.
     pub const BG: u32 = hex(P.page, 255);
     /// Hover plates, secondary buttons, fields, the segmented track: the
@@ -2099,6 +2098,7 @@ fn wrapping_lines(ui: &Ui, face: Face, size: f32, text: &str, max_w: f32) -> Vec
 #[serde(rename_all = "kebab-case")]
 pub enum ThemePreset {
     #[default]
+    Cavern,
     ObsidianViolet,
     CyberCyan,
     EmeraldForest,
@@ -2110,7 +2110,8 @@ pub enum ThemePreset {
 }
 
 impl ThemePreset {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
+        Self::Cavern,
         Self::ObsidianViolet,
         Self::CyberCyan,
         Self::EmeraldForest,
@@ -2123,6 +2124,7 @@ impl ThemePreset {
 
     pub fn label(self) -> &'static str {
         match self {
+            Self::Cavern => "Cavern",
             Self::ObsidianViolet => "Obsidian Violet",
             Self::CyberCyan => "Cyber Cyan",
             Self::EmeraldForest => "Emerald Forest",
@@ -2136,6 +2138,7 @@ impl ThemePreset {
 
     pub fn subtitle(self) -> &'static str {
         match self {
+            Self::Cavern => "Cave stone and grass green",
             Self::ObsidianViolet => "Signature Horizon dark violet",
             Self::CyberCyan => "Deep slate with electric cyan",
             Self::EmeraldForest => "Woodland moss with emerald mint",
@@ -2150,6 +2153,15 @@ impl ThemePreset {
     /// Returns `(bg_rgb, surface_rgb, accent_rgb, grad_start_rgb, grad_mid_rgb, grad_end_rgb, is_light)`
     pub fn palette_rgb(self) -> (u32, u32, u32, u32, u32, u32, bool) {
         match self {
+            Self::Cavern => (
+                DARK.page,
+                DARK.surface,
+                DARK.accent,
+                DARK.plate,
+                DARK.plate_soft,
+                DARK.page,
+                false,
+            ),
             Self::ObsidianViolet | Self::Custom => (
                 0x13111C, 0x1D192B, 0x9A7BFF, 0x161129, 0x1E1638, 0x0E0C16, false,
             ),
@@ -2295,17 +2307,19 @@ pub struct LauncherThemeConfig {
 
 impl Default for LauncherThemeConfig {
     fn default() -> Self {
+        let preset = ThemePreset::default();
+        let (bg, surface, accent, start, mid, end, _) = preset.palette_rgb();
         Self {
-            preset: ThemePreset::ObsidianViolet,
+            preset,
             appearance: ThemeAppearance::Dark,
             background_mode: BackgroundMode::Solid,
-            custom_bg_hex: "#13111C".into(),
-            custom_surface_hex: "#1D192B".into(),
-            custom_accent_hex: "#9A7BFF".into(),
+            custom_bg_hex: format_hex_color(bg),
+            custom_surface_hex: format_hex_color(surface),
+            custom_accent_hex: format_hex_color(accent),
             gradient_direction: GradientDirection::DiagonalDown,
-            gradient_start_hex: "#1A1333".into(),
-            gradient_mid_hex: "#131A2E".into(),
-            gradient_end_hex: "#0D0B14".into(),
+            gradient_start_hex: format_hex_color(start),
+            gradient_mid_hex: format_hex_color(mid),
+            gradient_end_hex: format_hex_color(end),
             gradient_mid_pos: 0.50,
             use_three_stops: true,
         }
@@ -2414,23 +2428,24 @@ impl LauncherThemeConfig {
             self.gradient_mid_pos = 0.50;
         }
         self.gradient_mid_pos = self.gradient_mid_pos.clamp(0.15, 0.85);
+        let (bg, surface, accent, start, mid, end, _) = self.preset.palette_rgb();
         if parse_hex_color(&self.custom_bg_hex).is_none() {
-            self.custom_bg_hex = "#13111C".into();
+            self.custom_bg_hex = format_hex_color(bg);
         }
         if parse_hex_color(&self.custom_surface_hex).is_none() {
-            self.custom_surface_hex = "#1D192B".into();
+            self.custom_surface_hex = format_hex_color(surface);
         }
         if parse_hex_color(&self.custom_accent_hex).is_none() {
-            self.custom_accent_hex = "#9A7BFF".into();
+            self.custom_accent_hex = format_hex_color(accent);
         }
         if parse_hex_color(&self.gradient_start_hex).is_none() {
-            self.gradient_start_hex = "#1A1333".into();
+            self.gradient_start_hex = format_hex_color(start);
         }
         if parse_hex_color(&self.gradient_mid_hex).is_none() {
-            self.gradient_mid_hex = "#131A2E".into();
+            self.gradient_mid_hex = format_hex_color(mid);
         }
         if parse_hex_color(&self.gradient_end_hex).is_none() {
-            self.gradient_end_hex = "#0D0B14".into();
+            self.gradient_end_hex = format_hex_color(end);
         }
     }
 
@@ -2461,7 +2476,11 @@ impl LauncherThemeConfig {
             self.appearance == ThemeAppearance::Light || preset_light
         };
 
-        let mut bg_rgb = if self.preset == ThemePreset::Custom {
+        let cavern = self.preset == ThemePreset::Cavern;
+        let palette = if is_light { LIGHT } else { DARK };
+        let mut bg_rgb = if cavern && is_light {
+            palette.page
+        } else if self.preset == ThemePreset::Custom {
             parse_hex_color(&self.custom_bg_hex).unwrap_or(def_bg)
         } else if is_light && self.preset != ThemePreset::DaylightFrost {
             blend_rgb(0xF4F2FA, def_acc, 0.06)
@@ -2473,23 +2492,29 @@ impl LauncherThemeConfig {
         if is_light && rgb_luminance(bg_rgb) < 0.45 {
             bg_rgb = blend_rgb(0xF3F1FA, def_acc, 0.06);
         } else if !is_light && rgb_luminance(bg_rgb) > 0.65 {
-            bg_rgb = 0x13111C;
+            bg_rgb = def_bg;
         }
 
         let mut accent_rgb = parse_hex_color(&self.custom_accent_hex).unwrap_or(def_acc);
         // Protect accent legibility against background
-        if is_light && rgb_luminance(accent_rgb) > 0.72 {
+        if cavern && is_light && accent_rgb == DARK.accent {
+            accent_rgb = palette.accent;
+        } else if is_light && rgb_luminance(accent_rgb) > 0.72 {
             accent_rgb = blend_rgb(accent_rgb, 0x1E1638, 0.45);
         } else if !is_light && rgb_luminance(accent_rgb) < 0.15 {
             accent_rgb = blend_rgb(accent_rgb, 0xFFFFFF, 0.45);
         }
 
-        let surf_rgb = if is_light {
+        let surf_rgb = if cavern && is_light {
+            palette.surface
+        } else if is_light {
             blend_rgb(bg_rgb, 0xFFFFFF, 0.72)
         } else {
             let candidate = parse_hex_color(&self.custom_surface_hex).unwrap_or(def_surf);
             if rgb_luminance(candidate) > 0.55 {
                 blend_rgb(bg_rgb, 0xFFFFFF, 0.07)
+            } else if cavern {
+                candidate
             } else {
                 blend_rgb(bg_rgb, candidate, 0.75)
             }
@@ -2498,7 +2523,9 @@ impl LauncherThemeConfig {
         let gs_rgb = parse_hex_color(&self.gradient_start_hex).unwrap_or(def_gs);
         let gm_rgb = parse_hex_color(&self.gradient_mid_hex).unwrap_or(def_gm);
         let ge_rgb = parse_hex_color(&self.gradient_end_hex).unwrap_or(def_ge);
-        let (gs_adj, gm_adj, ge_adj) = if is_light {
+        let (gs_adj, gm_adj, ge_adj) = if cavern && is_light {
+            (palette.plate, palette.plate_soft, palette.page)
+        } else if is_light {
             (
                 if rgb_luminance(gs_rgb) < 0.45 {
                     blend_rgb(0xEDE8FA, accent_rgb, 0.14)
@@ -2555,13 +2582,24 @@ impl LauncherThemeConfig {
         } else {
             blend_rgb(surf_rgb, 0xFFFFFF, 0.28)
         };
+        let (text_primary_rgb, text_muted_rgb, dark_label, success, danger) = if cavern {
+            (
+                palette.ink,
+                palette.muted,
+                DARK.on_accent,
+                palette.success,
+                palette.danger,
+            )
+        } else if is_light {
+            (0x1A1626, 0x5E5675, 0x140E26, 0x15803D, 0xDC2626)
+        } else {
+            (0xF5F2FC, 0xA39BBF, 0x140E26, 0x4ADE80, 0xF87171)
+        };
         let on_accent_rgb = if rgb_luminance(accent_rgb) > 0.48 {
-            0x140E26
+            dark_label
         } else {
             0xFFFFFF
         };
-        let text_primary_rgb = if is_light { 0x1A1626 } else { 0xF5F2FC };
-        let text_muted_rgb = if is_light { 0x5E5675 } else { 0xA39BBF };
 
         // Solid fallback even if gradient mode is active
         let solid_fallback_rgb = if self.background_mode == BackgroundMode::Gradient {
@@ -2594,8 +2632,8 @@ impl LauncherThemeConfig {
             accent_text: color::hex(on_accent_rgb, 255),
             text_primary: color::hex(text_primary_rgb, 255),
             text_muted: color::hex(text_muted_rgb, 255),
-            success: color::hex(if is_light { 0x15803D } else { 0x4ADE80 }, 255),
-            danger: color::hex(if is_light { 0xDC2626 } else { 0xF87171 }, 255),
+            success: color::hex(success, 255),
+            danger: color::hex(danger, 255),
         }
     }
 }
@@ -2823,8 +2861,23 @@ mod tests {
             ..Default::default()
         };
         cfg.sanitize();
-        assert_eq!(cfg.custom_bg_hex, "#13111C");
+        assert_eq!(cfg.resolve().bg_solid, color::BG);
+        assert_eq!(cfg.resolve().accent, color::ACCENT);
+        assert_eq!(cfg.resolve().on_accent, color::ON_ACCENT);
         assert_eq!(cfg.gradient_mid_pos, 0.85);
+
+        cfg.appearance = ThemeAppearance::Light;
+        let light = cfg.resolve();
+        assert_eq!(light.bg_solid, color::hex(LIGHT.page, 255));
+        assert_eq!(light.accent, color::hex(LIGHT.accent, 255));
+        assert_eq!(light.on_accent, color::hex(LIGHT.on_accent, 255));
+
+        cfg.apply_preset(ThemePreset::ObsidianViolet);
+        assert_eq!(cfg.resolve().accent, color::hex(0x9A7BFF, 255));
+        cfg.preset = ThemePreset::Custom;
+        cfg.custom_accent_hex = "#80C0F0".into();
+        cfg.sanitize();
+        assert_eq!(cfg.resolve().accent, color::hex(0x80C0F0, 255));
 
         cfg.apply_preset(ThemePreset::DaylightFrost);
         let light = cfg.resolve();

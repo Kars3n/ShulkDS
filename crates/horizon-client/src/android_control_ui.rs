@@ -1509,7 +1509,7 @@ pub fn draw_goy_hud(
     let hud_scale = tc.hud_opacity_scale.clamp(0.0, 1.0);
     let mut ui = Ui::mobile(a, b, (0.0, 0.0));
     let (w, h) = (ui.w, ui.h);
-    let text_c = color::hex(0xF4EFFA, 255);
+    let text_c = color::TEXT;
     let state = tc.state();
 
     // 1. GoyControl Analog Joystick (Control::Move)
@@ -4435,7 +4435,7 @@ pub fn draw_hud_editor(
     let danger_c = theme.danger;
 
     // 1. Dark Blueprint Canvas & Alignment Grid
-    ui.fill(0.0, 0.0, w, h, rgba(9, 10, 16, 228));
+    ui.fill(0.0, 0.0, w, h, color::with_alpha(bg_card, 228.0 / 255.0));
     let step = if tc.settings.snap_to_grid {
         0.025
     } else {
@@ -4447,8 +4447,9 @@ pub fn draw_hud_editor(
         ui.fill(0.0, h * g, w, 1.0, rgba(255, 255, 255, 11));
         g += step;
     }
-    ui.fill(w * 0.5, 0.0, 1.0, h, rgba(154, 123, 255, 38));
-    ui.fill(0.0, h * 0.5, w, 1.0, rgba(154, 123, 255, 38));
+    let guide = color::with_alpha(accent, 0.15);
+    ui.fill(w * 0.5, 0.0, 1.0, h, guide);
+    ui.fill(0.0, h * 0.5, w, 1.0, guide);
 
     // JoystickMoveArea visual zone indicator when Move is selected
     if ed.selected == Some(Control::Move) && ed.selected_custom.is_none() {
@@ -4470,7 +4471,7 @@ pub fn draw_hud_editor(
                 zw - 4.0,
                 zh - 4.0,
                 12.0,
-                rgba(154, 123, 255, 18),
+                color::with_alpha(accent, 0.07),
             );
             ui.border(
                 zx + 2.0,
@@ -4478,7 +4479,7 @@ pub fn draw_hud_editor(
                 zw - 4.0,
                 zh - 4.0,
                 12.0,
-                rgba(154, 123, 255, 75),
+                color::with_alpha(accent, 75.0 / 255.0),
             );
             ui.text(
                 Face::Medium,
@@ -4589,7 +4590,7 @@ pub fn draw_hud_editor(
                 Face::SemiBold,
                 8.0,
                 [rx, ry + rh - 11.0, rw, 10.0],
-                color::hex(0xFBBF24, 220),
+                color::hex(horizon_theme::TORCH, 220),
                 "HIDDEN",
             );
         }
@@ -4758,7 +4759,7 @@ pub fn draw_hud_editor(
             let fg = if lbl == "Save" {
                 accent_fg
             } else if !enabled {
-                color::hex(0x5E5875, 200)
+                color::with_alpha(muted_c, 0.55)
             } else if hi {
                 accent
             } else {
@@ -4937,7 +4938,7 @@ pub fn draw_hud_editor(
         ui.icon(Icon::Close, x_btn[0] + 6.0, x_btn[1] + 6.0, 14.0, st_muted);
 
         // Circular double-ring live preview icon in header
-        ui.rounded(dx + 44.0, dy + 8.0, 28.0, 28.0, 14.0, rgba(24, 28, 48, 255));
+        ui.rounded(dx + 44.0, dy + 8.0, 28.0, 28.0, 14.0, st_inner);
         ui.stroke_rounded(
             dx + 44.0,
             dy + 8.0,
@@ -5135,7 +5136,7 @@ pub fn draw_hud_editor(
                         prev_r[2],
                         prev_r[3],
                         12.0,
-                        rgba(9, 14, 24, 250),
+                        color::with_alpha(st_outer, 250.0 / 255.0),
                     );
                     ui.border(prev_r[0], prev_r[1], prev_r[2], prev_r[3], 12.0, st_border);
                     draw_preview_brackets(&mut ui, prev_r, st_cyan);
@@ -5301,7 +5302,7 @@ pub fn draw_hud_editor(
                         prev_r[2],
                         prev_r[3],
                         12.0,
-                        rgba(9, 14, 24, 250),
+                        color::with_alpha(st_outer, 250.0 / 255.0),
                     );
                     ui.border(prev_r[0], prev_r[1], prev_r[2], prev_r[3], 12.0, st_border);
                     draw_preview_brackets(&mut ui, prev_r, st_cyan);
@@ -5594,7 +5595,7 @@ pub fn draw_hud_editor(
                         prev_r[2],
                         prev_r[3],
                         12.0,
-                        rgba(9, 14, 24, 250),
+                        color::with_alpha(st_outer, 250.0 / 255.0),
                     );
                     ui.border(prev_r[0], prev_r[1], prev_r[2], prev_r[3], 12.0, st_border);
                     draw_preview_brackets(&mut ui, prev_r, st_cyan);
@@ -5801,7 +5802,7 @@ pub fn draw_hud_editor(
                         prev_r[2],
                         prev_r[3],
                         12.0,
-                        rgba(9, 14, 24, 250),
+                        color::with_alpha(st_outer, 250.0 / 255.0),
                     );
                     ui.border(prev_r[0], prev_r[1], prev_r[2], prev_r[3], 12.0, st_border);
                     draw_preview_brackets(&mut ui, prev_r, st_cyan);
@@ -6244,7 +6245,7 @@ pub fn draw_hud_editor(
             opt_a_r[3],
             10.0,
             if is_def {
-                rgba(24, 21, 36, 180)
+                color::with_alpha(bg_hi, 0.73)
             } else {
                 accent_soft
             },

@@ -104,6 +104,8 @@ pub enum H {
     ShadowCache,
     GraphicsApi,
     TranslucentBatching,
+    /// Opens the shader packs' page (a phone's menu, where it is their only way in).
+    ShaderPacks,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,8 +135,100 @@ fn h(opt: H, cost: Cost, text: &'static str) -> Setting {
     }
 }
 
-/// Every page's settings, in named groups of related rows.
-pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
+type Rows = Vec<(Page, Vec<(&'static str, Vec<Setting>)>)>;
+
+/// Every page's settings on this device.
+pub fn rows() -> Rows {
+    rows_for(cfg!(target_os = "android"))
+}
+
+/// The same for a phone's menu or the desktop's. A phone's holds every video setting: also those
+/// the desktop keeps on vanilla's Video Settings page, and the way to the shader packs. It leaves
+/// out what does nothing there.
+pub fn rows_for(phone: bool) -> Rows {
+    let mut pages = all_rows();
+    if !phone {
+        return pages;
+    }
+    for (page, groups) in &mut pages {
+        for (name, rows) in groups.iter_mut() {
+            rows.retain(|r| {
+                r.item.available() && !matches!(r.item, Item::Vanilla(Opt::Fullscreen))
+            });
+            for r in rows.iter_mut() {
+                // No F2 key there: the touch controls take the screenshot.
+                if r.item == Item::Horizon(H::ScreenshotQuality) {
+                    r.text = "Screenshots at this many times the game's resolution. Higher takes longer.";
+                }
+                if r.item == Item::Horizon(H::GraphicsApi) {
+                    r.text = "What the game draws with. Changes at the next start.";
+                }
+                if r.item == Item::Horizon(H::HdrPaperWhite) {
+                    r.text = "How bright white paper and menus look. Auto: your screen's white.";
+                }
+            }
+            match *name {
+                "Textures" => {
+                    let at = rows
+                        .iter()
+                        .position(|r| r.item == Item::Vanilla(Opt::Mipmaps))
+                        .map_or(0, |i| i + 1);
+                    rows.splice(
+                        at..at,
+                        [
+                            v(
+                                Opt::TextureFiltering,
+                                Cost::Medium,
+                                "How block textures are smoothed at a distance and at an angle.",
+                            ),
+                            v(
+                                Opt::MaxAnisotropy,
+                                Cost::Medium,
+                                "How sharp angled textures stay with Anisotropic filtering.",
+                            ),
+                        ],
+                    );
+                }
+                "Interface" => {
+                    rows.push(v(Opt::MenuBlur, Cost::Low, "Blurs the game behind menus."))
+                }
+                _ => {}
+            }
+        }
+        if *page == Page::General {
+            groups.insert(
+                1,
+                (
+                    "Shaders",
+                    vec![h(
+                        H::ShaderPacks,
+                        Cost::High,
+                        "Pick a shader pack and change its options. One runs at a time.",
+                    )],
+                ),
+            );
+        }
+        groups.retain(|(_, rows)| !rows.is_empty());
+    }
+    // Seven switches few people need, out of the way of the ones that matter.
+    let caches = pages
+        .iter_mut()
+        .find(|(page, _)| *page == Page::Performance)
+        .and_then(|(_, groups)| {
+            let at = groups
+                .iter()
+                .position(|(name, _)| *name == "Block Entities")?;
+            Some(groups.remove(at))
+        });
+    if let Some(caches) = caches
+        && let Some((_, groups)) = pages.iter_mut().find(|(page, _)| *page == Page::Advanced)
+    {
+        groups.push(caches);
+    }
+    pages
+}
+
+fn all_rows() -> Rows {
     use Cost::*;
     // Suggested, never switched on, where far terrain costs the GPU most.
     let far = if crate::graphics::reduced_far_detail_suggested() {
@@ -790,6 +884,25 @@ impl H {
                 n => labelled("Black Level", format!("{:.2}", n as f32 / 100.0)),
             },
             H::HdrUiBrightness => labelled("UI Brightness", format!("{}%", g.hdr_ui_brightness)),
+            H::ShaderPacks => {
+                let pack = g.shader_choice().map(|(file, _)| file);
+                match pack {
+                    Some(file) => {
+                        let title = s
+                            .shader_packs
+                            .iter()
+                            .find(|p| p.file == file)
+                            .map(|p| p.title.clone());
+                        // A pack's name is no key of the language table.
+                        Text::literal(format!(
+                            "{}: {}",
+                            lang::get("Shader Packs"),
+                            title.unwrap_or(file)
+                        ))
+                    }
+                    None => labelled("Shader Packs", "Off"),
+                }
+            }
             H::HdrKey => {
                 Text::translate("Shortcut: %s", &[crate::keybinds::display_name(&g.hdr_key)])
             }
@@ -993,6 +1106,9 @@ impl Item {
             {
                 Some("Your GPU or graphics API doesn't support it.")
             }
+            Item::Vanilla(Opt::MaxAnisotropy) if s.file.int("textureFiltering") != 2 => {
+                Some("Set Texture Filtering to Anisotropic to use it.")
+            }
             _ => None,
         }
     }
@@ -1000,7 +1116,10 @@ impl Item {
     fn steps(self, s: &Settings) -> bool {
         self.switch(s).is_none()
             && self.slider(s).is_none()
-            && !matches!(self, Item::Horizon(H::HdrKey | H::HdrCalibrate))
+            && !matches!(
+                self,
+                Item::Horizon(H::HdrKey | H::HdrCalibrate | H::ShaderPacks)
+            )
     }
     /// On/off settings and their value.
     pub fn switch(self, s: &Settings) -> Option<bool> {
@@ -1091,8 +1210,12 @@ impl Item {
                     | H::ShadowCache
                     | H::GraphicsApi
                     | H::TranslucentBatching
+                    | H::ShaderPacks
             ) | Item::Vanilla(
                 Opt::GuiScale
+                    | Opt::TextureFiltering
+                    | Opt::MaxAnisotropy
+                    | Opt::MenuBlur
                     | Opt::Fullscreen
                     | Opt::Vsync
                     | Opt::MaxFps
@@ -1155,6 +1278,8 @@ pub enum Action {
     BindKey(&'static str),
     /// Start HDR calibration.
     Calibrate,
+    /// Open the shader packs' page.
+    ShaderPacks,
     Done,
 }
 
@@ -1280,7 +1405,7 @@ impl Columns {
 }
 
 /// Whether a setting is on the screen now: Upscaling only while TAA is, which does it.
-fn shown(item: Item, s: &Settings) -> bool {
+pub(crate) fn shown(item: Item, s: &Settings) -> bool {
     item != Item::Horizon(H::Upscaling) || s.horizon.taa
 }
 /// A control's label as its name and its value ("Render Distance" and "12 chunks").
@@ -1307,6 +1432,8 @@ fn parts(item: Item, s: &Settings, binding: bool) -> (String, Option<String>) {
 }
 
 pub struct GraphicsUi {
+    /// A phone's settings (`rows_for`).
+    pub phone: bool,
     /// The list's scroll amount and its held scrollbar (`AbstractScrollArea`).
     scroll: ui::Scroll,
     dragging: Option<Item>,
@@ -1330,6 +1457,7 @@ impl Default for GraphicsUi {
         search.focused = false;
         search.message = lang::get("Search options");
         Self {
+            phone: cfg!(target_os = "android"),
             scroll: ui::Scroll::default(),
             dragging: None,
             focus: None,
@@ -1354,6 +1482,7 @@ impl GraphicsUi {
     pub fn open(&mut self, page: Page) {
         *self = Self {
             page,
+            phone: self.phone,
             ..Self::default()
         };
     }
@@ -1371,7 +1500,9 @@ impl GraphicsUi {
         let (lines, _) = self.lines(s);
         self.query().is_empty()
             || lines.iter().any(|l| l.page == page)
-            || rows().iter().any(|(p, g)| *p == page && !g.is_empty())
+            || rows_for(self.phone)
+                .iter()
+                .any(|(p, g)| *p == page && !g.is_empty())
     }
     pub fn shulkds_can_undo(&self) -> bool {
         self.changed && self.before.is_some()
@@ -1393,6 +1524,7 @@ impl GraphicsUi {
         if item.blocked(s).is_some() {
             return Vec::new();
         }
+        self.keep(s);
         self.focus = Some(Target::Item(item));
         if item.slider(s).is_some() {
             item.step_slider(s, !back, 100.0);
@@ -1408,6 +1540,7 @@ impl GraphicsUi {
         if item.blocked(s).is_some() {
             return Vec::new();
         }
+        self.keep(s);
         self.focus = Some(Target::Item(item));
         item.set_slider(s, pos.clamp(0.0, 1.0));
         let actions = vec![Action::SliderDrag, Action::Changed];
@@ -1427,7 +1560,7 @@ impl GraphicsUi {
         let query = self.query();
         let mut lines = Vec::new();
         let mut y: f32 = 0.0;
-        for (page, groups) in rows() {
+        for (page, groups) in rows_for(self.phone) {
             if query.is_empty() && page != self.page {
                 continue;
             }
@@ -1550,7 +1683,17 @@ impl GraphicsUi {
         let Some(b) = self.before.as_deref() else {
             return;
         };
+        // The shader pack is chosen on a page of its own, which loads it as it is picked.
+        let pack = std::mem::take(&mut s.horizon.shader_pack);
+        let profile = std::mem::take(&mut s.horizon.shader_profile);
         s.horizon = b.horizon.clone();
+        s.horizon.shader_pack = pack;
+        s.horizon.shader_profile = profile;
+        for key in ["textureFiltering", "maxAnisotropyBit"] {
+            s.file
+                .set(key, crate::options_file::V::Int(b.file.int(key)));
+        }
+        s.menu_blur = b.menu_blur;
         s.render_distance = b.render_distance;
         s.simulation_distance = b.simulation_distance;
         s.gamma = b.gamma;
@@ -2072,6 +2215,7 @@ impl GraphicsUi {
                 vec![Action::ButtonClick, Action::Changed]
             }
             Item::Horizon(H::HdrCalibrate) => vec![Action::ButtonClick, Action::Calibrate],
+            Item::Horizon(H::ShaderPacks) => vec![Action::ButtonClick, Action::ShaderPacks],
             Item::Horizon(H::HdrKey) => {
                 vec![
                     Action::ButtonClick,

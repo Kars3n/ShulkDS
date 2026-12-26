@@ -528,7 +528,7 @@ impl Game<'_> {
                     selected || (hover && active),
                 );
                 if selected {
-                    batch.fill(atlas, x + 2.0, y + th - 2.0, tw - 4.0, 1.0, rgba(255, 255, 160, 255));
+                    batch.fill(atlas, x + 2.0, y + th - 2.0, tw - 4.0, 1.0, ui::FOCUS_TEXT);
                 }
             } else {
                 let sprite = match (selected, hover) {

@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The game's window: black, without a title, over the whole screen. -->
-    <style name="Starling.Game" parent="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+    <!-- Match the first frame and diagnostics to the setup palette on all Android versions. -->
+    <style name="Starling.GameBase" parent="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+        <item name="android:windowBackground">@color/starling_page</item>
+        <item name="android:colorAccent">@color/starling_accent</item>
+    </style>
+    <style name="Starling.Game" parent="@style/Starling.GameBase" />
+
+    <style name="Starling.Alert" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+        <item name="android:colorBackgroundFloating">@color/starling_surface</item>
+        <item name="android:colorAccent">@color/starling_accent</item>
+        <item name="android:textColorPrimary">@color/starling_ink</item>
+        <item name="android:textColorSecondary">@color/starling_ink_soft</item>
+    </style>
 </resources>

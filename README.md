@@ -14,7 +14,7 @@
 
 **CavernDS** is the dual-screen Android edition of Cavern for the **AYN Thor** and **Retroid Pocket Duo**. It runs the Java Edition 26.4 client in Rust. Play on the upper screen while keeping a map, inventory or settings on the lower touchscreen.
 
-[Kars3n](https://github.com/Kars3n) maintains this independent fork of [ShulkDS 1.1.1](https://github.com/NaiSenshin/ShulkDS/tree/edc2d605698a4b2efbf741ce6f9735b1ab1a18f9) by NaiSenshin and contributors. CavernDS keeps ShulkDS's controls, layouts and dual-screen behavior. **Cavern-iOS** is the separate single-screen edition for iPhone and iPad.
+[Kars3n](https://github.com/Kars3n) maintains this independent fork of [ShulkDS 1.1.1](https://github.com/NaiSenshin/ShulkDS/tree/edc2d605698a4b2efbf741ce6f9735b1ab1a18f9) by NaiSenshin and contributors. CavernDS keeps the original dual-screen layout and adds remappable crafting, sprint and quick controls. **Cavern-iOS** is the separate single-screen edition for iPhone and iPad.
 
 > **Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.** Bring a Microsoft account that owns Minecraft: Java Edition. The app downloads game files on your device. The APK contains no Minecraft jars or prepared game data.
 
@@ -35,6 +35,7 @@
 - **Dual-screen gameplay** keeps the upper display clear while you manage items and settings below.
 - **The lower dashboard** shows the live minimap, compass, time, coordinates, biome and frame rate.
 - **Settings previews** let you compare graphics options on the top screen as you make changes below.
+- **Controller bindings** let you move or unbind Crafting Menu and Quick Wheel. Quick Actions starts unbound. If two actions share a button, the controls list marks the conflict.
 - **Clamshell sleep** supports pause, instant resume or staying active with the lid closed.
 - **Console and classic menus** support gamepads and the virtual cursor. Hold to craft or trade repeatedly.
 - **Hotbar placement** lets you choose the bottom or top of the lower display, or the classic position on the upper display.
@@ -63,7 +64,7 @@ The build writes `target/android/cavernds-1.1.1-arm64-v8a.apk`. Local builds use
 
 ## Services and support
 
-Contact [Kars3n](https://github.com/Kars3n) about this fork. ShulkDS's community server, short invite service and hosting referral still belong to the original project. The Starling account registration and native build service are external dependencies. Native mod builds replace the game library, so CavernDS accepts only builds marked for its own application ID and version. Standard Starling or ShulkDS libraries are incompatible. Before distributing builds, confirm permission to use those services or provide your own registrations. No endorsement by the upstream projects is claimed.
+Contact [Kars3n](https://github.com/Kars3n) about this fork. The multiplayer screen shows your servers without featured listings or hosting ads. The optional short invite service belongs to ShulkDS. The Starling account registration and native build service are external dependencies. Native mod builds replace the game library, so CavernDS accepts only builds marked for its own application ID and version. Standard Starling or ShulkDS libraries are incompatible. Before distributing builds, confirm permission to use those services or provide your own registrations. No endorsement by the upstream projects is claimed.
 
 ## License and attribution
 

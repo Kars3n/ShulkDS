@@ -9,9 +9,12 @@ storage folder, release naming and update location. CavernDS leaves
 other clients' folders in place. The original dual-screen implementation,
 controller layouts and settings remain credited to ShulkDS.
 
-The ShulkDS server, referral, short-code service and upstream screenshots
-are identified by their original names. The sign-in registration and
-native build service remain Starling's. No upstream endorsement is implied.
+On 2026-12-23 this fork adopted the original pixel-art cave icon and
+updated controller bindings, data-only mod support and custom entity models.
+It removed the featured server listing and hosting promotion. ShulkDS's
+short-code service and the menu for players who join its server remain.
+The sign-in registration and native build service remain Starling's.
+No upstream endorsement is implied.
 The [source for this fork](https://github.com/Kars3n/ShulkDS/tree/codex/cavernds)
 includes the build scripts and license texts. See [LICENSE](LICENSE) for
 the combined distribution terms.

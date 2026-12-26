@@ -45,9 +45,7 @@ pub(crate) fn set_preference(dir: &Path, key: &str, value: Option<&str>) {
 /// translucent plates the overlays draw over the game.
 pub mod color {
     use horizon_theme::DARK as P;
-    pub const fn hex(c: u32, a: u8) -> u32 {
-        (a as u32) << 24 | (c & 0xff) << 16 | (c >> 8 & 0xff) << 8 | (c >> 16 & 0xff)
-    }
+    pub use horizon_theme::abgr as hex;
     /// The page, under every veil.
     pub const BG: u32 = hex(P.page, 255);
     /// Hover plates, secondary buttons, fields, the segmented track: the

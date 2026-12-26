@@ -3221,7 +3221,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             let color = if !b.enabled {
                 rgba(160, 160, 160, 255)
             } else if hover {
-                rgba(255, 255, 160, 255)
+                crate::ui::FOCUS_TEXT
             } else {
                 u32::MAX
             };

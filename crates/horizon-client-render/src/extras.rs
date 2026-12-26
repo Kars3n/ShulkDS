@@ -169,6 +169,108 @@ pub struct Extras {
     pub shulkds_panorama: ShulkdsPanorama,
     /// ShulkDS: selectable tiled block texture on the bottom screen.
     pub shulkds_backdrop: ShulkdsBackdrop,
+    /// The buttons under Quick Options' sliders, two to a row; no two the same.
+    pub quick_buttons: [QuickButton; 6],
+}
+
+/// What one of the six buttons under Quick Options' sliders does (the bottom screen's tab).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum QuickButton {
+    Fsr,
+    FrameGeneration,
+    ReachAround,
+    Camera,
+    Hotbar,
+    LidSleep,
+    DarkMode,
+    DragOnlyHotbar,
+    Fullbright,
+    DynamicLights,
+    ClassicCrafting,
+    ClassicInventory,
+}
+impl QuickButton {
+    pub const ALL: [Self; 12] = [
+        Self::Fsr,
+        Self::FrameGeneration,
+        Self::ReachAround,
+        Self::Camera,
+        Self::Hotbar,
+        Self::LidSleep,
+        Self::DarkMode,
+        Self::DragOnlyHotbar,
+        Self::Fullbright,
+        Self::DynamicLights,
+        Self::ClassicCrafting,
+        Self::ClassicInventory,
+    ];
+    pub const DEFAULT: [Self; 6] = [
+        Self::Fsr,
+        Self::FrameGeneration,
+        Self::ReachAround,
+        Self::Camera,
+        Self::Hotbar,
+        Self::LidSleep,
+    ];
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Fsr => "fsr",
+            Self::FrameGeneration => "frameGeneration",
+            Self::ReachAround => "reachAround",
+            Self::Camera => "camera",
+            Self::Hotbar => "hotbar",
+            Self::LidSleep => "lidSleep",
+            Self::DarkMode => "darkMode",
+            Self::DragOnlyHotbar => "dragOnlyHotbar",
+            Self::Fullbright => "fullbright",
+            Self::DynamicLights => "dynamicLights",
+            Self::ClassicCrafting => "classicCrafting",
+            Self::ClassicInventory => "classicInventory",
+        }
+    }
+    /// The extra it switches, for those that are one.
+    pub fn extra(self) -> Option<Item> {
+        Some(match self {
+            Self::DarkMode => Item::ShulkdsDarkMode,
+            Self::DragOnlyHotbar => Item::ShulkdsHotbarDragOnly,
+            Self::Fullbright => Item::Fullbright,
+            Self::DynamicLights => Item::DynamicLights,
+            Self::ClassicCrafting => Item::ShulkdsClassicCrafting,
+            Self::ClassicInventory => Item::ShulkdsClassicInventory,
+            Self::Hotbar => Item::ShulkdsHotbar,
+            Self::LidSleep => Item::ShulkdsLidSleep,
+            Self::Fsr | Self::FrameGeneration | Self::ReachAround | Self::Camera => return None,
+        })
+    }
+    pub fn label(self) -> String {
+        match self {
+            Self::Fsr => "FSR 1.0".into(),
+            Self::FrameGeneration => "Frame Generation".into(),
+            Self::ReachAround => {
+                crate::lang::get_or("horizon.options.reach_around", "Reach-Around")
+            }
+            Self::Camera => "Camera".into(),
+            _ => self.extra().map(Item::caption_text).unwrap_or_default(),
+        }
+    }
+    /// Six different ones from the file: an unknown or repeated name takes a default not used.
+    fn parse_all(value: &str) -> [Self; 6] {
+        let mut picked: Vec<Option<Self>> = Vec::new();
+        for name in value.split(',').take(6) {
+            let button = Self::ALL.into_iter().find(|b| b.name() == name.trim());
+            picked.push(button.filter(|b| !picked.contains(&Some(*b))));
+        }
+        picked.resize(6, None);
+        for at in 0..6 {
+            if picked[at].is_none() {
+                picked[at] = Self::DEFAULT
+                    .into_iter()
+                    .chain(Self::ALL)
+                    .find(|b| !picked.contains(&Some(*b)));
+            }
+        }
+        std::array::from_fn(|at| picked[at].unwrap_or(Self::DEFAULT[at]))
+    }
 }
 
 /// Selectable tiled block texture behind the bottom-screen dashboard and menus.
@@ -451,6 +553,7 @@ impl Default for Extras {
             shulkds_dark_mode: false,
             shulkds_panorama: ShulkdsPanorama::Vanilla,
             shulkds_backdrop: ShulkdsBackdrop::Dirt,
+            quick_buttons: QuickButton::DEFAULT,
         }
     }
 }
@@ -566,6 +669,7 @@ impl Extras {
                 "shulkdsDarkMode" => e.shulkds_dark_mode = flag(e.shulkds_dark_mode),
                 "shulkdsPanorama" => e.shulkds_panorama = ShulkdsPanorama::parse(value),
                 "shulkdsBackdrop" => e.shulkds_backdrop = ShulkdsBackdrop::parse(value),
+                "quickButtons" => e.quick_buttons = QuickButton::parse_all(value),
                 _ => {}
             }
         }
@@ -573,7 +677,7 @@ impl Extras {
     }
     pub fn serialize(&self) -> String {
         format!(
-            "fullbright:{}\ndynamicLights:{}\nzoom:{}\nzoomKey:{}\nzoomLevel:{}\nzoomSmooth:{}\nzoomSensitivity:{}\nfps:{}\nfpsCorner:{}\nfpsLows:{}\nkeystrokes:{}\nkeystrokesCorner:{}\nkeystrokesCps:{}\nmovedToMods:{}\nminimap:{}\nminimapCorner:{}\nminimapSize:{}\nminimapShape:{}\nminimapZoom:{}\nminimapRotate:{}\nautoReconnect:{}\nuiSoundReserve:{}\nownNameTag:{}\nhideBlockParticles:{}\nmouseTweaks:{}\nmouseTweaksWheel:{}\nsort:{}\nsortKey:{}\nchatAnimation:{}\nchatIndicator:{}\n{}:{}\nagentControl:{}\nreproKeys:{}\ndiscordPresence:{}\nsplitscreen:{}\nsplitscreenTwo:{}\nsplitscreenThree:{}\nsplitscreenNames:{}\nwheelCyclesSettings:{}\nmusicOff:{}\nmusicPage:{}\ncosmeticsMine:{}\ncosmeticsOthers:{}\nshulkdsHotbar:{}\nshulkdsHotbarDragOnly:{}\nshulkdsClassicCrafting:{}\nshulkdsClassicInventory:{}\nshulkdsAutoUpdates:{}\nshulkdsLidSleep:{}\nshulkdsDarkMode:{}\nshulkdsPanorama:{}\nshulkdsBackdrop:{}\n",
+            "fullbright:{}\ndynamicLights:{}\nzoom:{}\nzoomKey:{}\nzoomLevel:{}\nzoomSmooth:{}\nzoomSensitivity:{}\nfps:{}\nfpsCorner:{}\nfpsLows:{}\nkeystrokes:{}\nkeystrokesCorner:{}\nkeystrokesCps:{}\nmovedToMods:{}\nminimap:{}\nminimapCorner:{}\nminimapSize:{}\nminimapShape:{}\nminimapZoom:{}\nminimapRotate:{}\nautoReconnect:{}\nuiSoundReserve:{}\nownNameTag:{}\nhideBlockParticles:{}\nmouseTweaks:{}\nmouseTweaksWheel:{}\nsort:{}\nsortKey:{}\nchatAnimation:{}\nchatIndicator:{}\n{}:{}\nagentControl:{}\nreproKeys:{}\ndiscordPresence:{}\nsplitscreen:{}\nsplitscreenTwo:{}\nsplitscreenThree:{}\nsplitscreenNames:{}\nwheelCyclesSettings:{}\nmusicOff:{}\nmusicPage:{}\ncosmeticsMine:{}\ncosmeticsOthers:{}\nshulkdsHotbar:{}\nshulkdsHotbarDragOnly:{}\nshulkdsClassicCrafting:{}\nshulkdsClassicInventory:{}\nshulkdsAutoUpdates:{}\nshulkdsLidSleep:{}\nshulkdsDarkMode:{}\nshulkdsPanorama:{}\nshulkdsBackdrop:{}\nquickButtons:{}\n",
             bool_text(self.fullbright),
             bool_text(self.dynamic_lights),
             bool_text(self.zoom),
@@ -631,6 +735,7 @@ impl Extras {
             bool_text(self.shulkds_dark_mode),
             self.shulkds_panorama.name(),
             self.shulkds_backdrop.name(),
+            self.quick_buttons.map(QuickButton::name).join(","),
         )
     }
     /// Binds the extra key `name` (`SORT_KEY`); false for
@@ -791,6 +896,8 @@ pub enum Item {
     ShulkdsDarkMode,
     ShulkdsPanorama,
     ShulkdsBackdrop,
+    /// Which button is at this place in Quick Options (0 to 5), on a phone's Dual Screen page.
+    QuickButton(u8),
 }
 /// The Extras page: headers (language keys) and items.
 pub fn rows() -> Vec<Result<Item, &'static str>> {
@@ -838,6 +945,26 @@ pub fn rows() -> Vec<Result<Item, &'static str>> {
     }
     rows
 }
+/// A phone's Gameplay & Extras page. The look of the two screens is on Dual Screen and the updates
+/// are on About & Support, so neither is here again; nor is what needs a scroll wheel.
+pub fn phone_rows() -> Vec<Result<Item, &'static str>> {
+    use Item::*;
+    let mut out = Vec::new();
+    for row in rows() {
+        match row {
+            Err("horizon.extras.header.shulkds" | "horizon.extras.header.menus")
+            | Ok(ShulkdsDarkMode | ShulkdsHotbar | ShulkdsHotbarDragOnly | ShulkdsLidSleep)
+            | Ok(ShulkdsClassicCrafting | ShulkdsClassicInventory)
+            | Ok(ShulkdsAutoUpdates | ShulkdsPanorama | ShulkdsBackdrop)
+            | Ok(MouseTweaksWheel | WheelCyclesSettings | MusicPage) => {}
+            Err("horizon.extras.header.inventory") => {
+                out.extend([row, Ok(ShulkdsClassicCrafting), Ok(ShulkdsClassicInventory)])
+            }
+            row => out.push(row),
+        }
+    }
+    out
+}
 impl Item {
     /// The language key of the caption (`horizon.*`, assets/horizon/lang).
     pub fn caption_key(self) -> &'static str {
@@ -872,6 +999,12 @@ impl Item {
             Item::ShulkdsDarkMode => "horizon.extras.shulkds_dark_mode",
             Item::ShulkdsPanorama => "horizon.extras.shulkds_panorama",
             Item::ShulkdsBackdrop => "horizon.extras.shulkds_backdrop",
+            Item::QuickButton(0) => "cavernds.quick_button.1",
+            Item::QuickButton(1) => "cavernds.quick_button.2",
+            Item::QuickButton(2) => "cavernds.quick_button.3",
+            Item::QuickButton(3) => "cavernds.quick_button.4",
+            Item::QuickButton(4) => "cavernds.quick_button.5",
+            Item::QuickButton(_) => "cavernds.quick_button.6",
         }
     }
     /// The language key of the description shown as the row's tooltip.
@@ -907,6 +1040,7 @@ impl Item {
             Item::ShulkdsDarkMode => "horizon.extras.shulkds_dark_mode.tooltip",
             Item::ShulkdsPanorama => "horizon.extras.shulkds_panorama.tooltip",
             Item::ShulkdsBackdrop => "horizon.extras.shulkds_backdrop.tooltip",
+            Item::QuickButton(_) => "cavernds.quick_button.tooltip",
         }
     }
     /// The caption in the current language (English when the key is missing).
@@ -951,6 +1085,12 @@ impl Item {
             Item::ShulkdsDarkMode => "Dark Mode",
             Item::ShulkdsPanorama => "Title Panorama",
             Item::ShulkdsBackdrop => "Bottom Backdrop",
+            Item::QuickButton(0) => "Quick Button 1",
+            Item::QuickButton(1) => "Quick Button 2",
+            Item::QuickButton(2) => "Quick Button 3",
+            Item::QuickButton(3) => "Quick Button 4",
+            Item::QuickButton(4) => "Quick Button 5",
+            Item::QuickButton(_) => "Quick Button 6",
         }
     }
     /// The switch this setting belongs to: it does nothing while that is off.
@@ -986,7 +1126,8 @@ impl Item {
             | ShulkdsLidSleep
             | ShulkdsDarkMode
             | ShulkdsPanorama
-            | ShulkdsBackdrop => {
+            | ShulkdsBackdrop
+            | QuickButton(_) => {
                 return None;
             }
         })
@@ -1039,7 +1180,7 @@ impl Item {
                 "In a world, another controller can join as a new player: press A when it asks, then pick a profile and where to play."
             }
             Item::AgentControl => {
-                "Your own AI agent can play this game through horizon-ctl or an MCP client, on this computer only."
+                "Your own AI agent can play this game through horizon-ctl or an MCP client, on this device only."
             }
             Item::ReproKeys => {
                 "F3+R starts or stops a repro recording and F3+E writes its bundle. Off by default: a recording copies the world."
@@ -1048,7 +1189,7 @@ impl Item {
                 "Shows the cosmetics you wear on your own player, in third person and the inventory."
             }
             Item::CosmeticsOthers => {
-                "Shows the cosmetics other Horizon players wear. Off, the game never asks what they wear."
+                "Shows the cosmetics other players wear. Off, the game never asks what they wear."
             }
             Item::WheelCyclesSettings => {
                 "The scroll wheel over a button in the settings changes its value, as in vanilla. Off, the wheel only scrolls the list."
@@ -1079,6 +1220,9 @@ impl Item {
             }
             Item::ShulkdsBackdrop => {
                 "Choose the tiled block texture behind the bottom-screen dashboard and menus."
+            }
+            Item::QuickButton(_) => {
+                "What this button in Quick Options does. The buttons sit two to a row, and each choice is used once."
             }
         }
     }
@@ -1155,6 +1299,7 @@ impl Item {
             ),
             Item::ShulkdsPanorama => e.shulkds_panorama.label().to_owned(),
             Item::ShulkdsBackdrop => e.shulkds_backdrop.label().to_owned(),
+            Item::QuickButton(at) => e.quick_buttons[usize::from(at).min(5)].label(),
             other => match other.switch(e) {
                 Some(true) => crate::lang::get_or("On", "On"),
                 _ => crate::lang::get_or("Off", "Off"),
@@ -1200,6 +1345,21 @@ impl Item {
             Item::ShulkdsDarkMode => e.shulkds_dark_mode = !e.shulkds_dark_mode,
             Item::ShulkdsPanorama => e.shulkds_panorama = e.shulkds_panorama.cycle(back),
             Item::ShulkdsBackdrop => e.shulkds_backdrop = e.shulkds_backdrop.cycle(back),
+            // The next one that none of the six is.
+            Item::QuickButton(at) => {
+                let at = usize::from(at).min(5);
+                let all = QuickButton::ALL;
+                let now = all
+                    .iter()
+                    .position(|b| *b == e.quick_buttons[at])
+                    .unwrap_or(0);
+                let free = (1..all.len())
+                    .map(|n| all[(now + if back { all.len() - n } else { n }) % all.len()])
+                    .find(|b| !e.quick_buttons.contains(b));
+                if let Some(next) = free {
+                    e.quick_buttons[at] = next;
+                }
+            }
             Item::SortKey => {}
         }
     }
@@ -1215,6 +1375,26 @@ impl Item {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quick_buttons_stay_six_different_ones() {
+        let different = |b: &[QuickButton; 6]| (1..6).all(|i| !b[..i].contains(&b[i]));
+        let mut e = Extras::default();
+        for step in 0..40u8 {
+            Item::QuickButton(step % 6).cycle(&mut e, step % 4 == 3);
+            assert!(different(&e.quick_buttons), "{:?}", e.quick_buttons);
+            assert_eq!(Extras::parse(&e.serialize()), e);
+        }
+        // Forward, then back, is where it was.
+        let before = e.clone();
+        Item::QuickButton(2).cycle(&mut e, false);
+        assert_ne!(e, before);
+        Item::QuickButton(2).cycle(&mut e, true);
+        assert_eq!(e, before);
+        let odd = Extras::parse("quickButtons:camera,camera,nothing,fsr\n").quick_buttons;
+        assert!(different(&odd));
+        assert_eq!((odd[0], odd[3]), (QuickButton::Camera, QuickButton::Fsr));
+    }
 
     #[test]
     fn everything_is_off_by_default_and_round_trips() {

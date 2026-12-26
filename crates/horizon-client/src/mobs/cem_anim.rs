@@ -157,6 +157,8 @@ pub fn in_gui<R>(draw: impl FnOnce() -> R) -> R {
 struct Bound {
     name: String,
     base: u32,
+    /// What its pose adds to the `tx ty tz` an expression sees (`Names::offsets`).
+    offset: [f32; 3],
 }
 
 /// One compiled `target = expression`.
@@ -238,6 +240,12 @@ pub(super) struct Names<'a> {
     pub vanilla: &'a dyn Fn(&str) -> String,
     /// Custom bones' ids by their part names (`cem#3`).
     pub ids: &'a HashMap<String, String>,
+    /// How far a custom bone's part shifts its content, by its part name: in its pose, but not
+    /// in the `tx ty tz` animations read and set.
+    pub offsets: &'a HashMap<String, [f32; 3]>,
+    /// The OptiFine part names the file has entries for. Any other name means a custom bone
+    /// before a vanilla part: a pack's own `hat` or `head2` is not the game's.
+    pub entries: &'a [&'a str],
 }
 
 impl Names<'_> {
@@ -250,11 +258,17 @@ impl Names<'_> {
             "part" => find(self.model, &|p| p.name == part)?,
             _ => {
                 let vanilla = (self.vanilla)(first);
-                find(self.model, &|p| p.name == vanilla).or_else(|| {
+                let part = || find(self.model, &|p| p.name == vanilla);
+                let bone = || {
                     find(self.model, &|p| {
                         self.ids.get(&p.name).is_some_and(|i| i == first)
                     })
-                })?
+                };
+                if self.entries.contains(&first) {
+                    part().or_else(bone)?
+                } else {
+                    bone().or_else(part)?
+                }
             }
         };
         for id in path {
@@ -316,7 +330,12 @@ impl Layout<'_, '_> {
                     None => {
                         let base = self.next;
                         self.next += PART_VARS.len() as u32;
-                        self.parts.push(Bound { name: found, base });
+                        let offset = self.names.offsets.get(&found).copied();
+                        self.parts.push(Bound {
+                            name: found,
+                            base,
+                            offset: offset.unwrap_or_default(),
+                        });
                         base
                     }
                 };
@@ -422,6 +441,9 @@ impl Animation {
             for b in &self.parts {
                 let base = b.base as usize;
                 slots[base..base + 9].copy_from_slice(poses.get(&b.name));
+                for (slot, offset) in slots[base..].iter_mut().zip(b.offset) {
+                    *slot -= offset;
+                }
                 slots[base + 9] = flag(!poses.is_hidden_named(&b.name));
                 slots[base + 10] = flag(!poses.skips_named(&b.name));
             }
@@ -499,6 +521,9 @@ impl Animation {
             drop(saved);
             for b in &self.parts {
                 let base = b.base as usize;
+                for (slot, offset) in slots[base..].iter_mut().zip(b.offset) {
+                    *slot += offset;
+                }
                 // The slots began as the pose: writing back what no step changed keeps it.
                 poses.get(&b.name).copy_from_slice(&slots[base..base + 9]);
                 // Only a change is written: naming a part keeps what vanilla hid.
@@ -712,6 +737,8 @@ mod tests {
             model: &model,
             vanilla: &vanilla,
             ids: &ids,
+            offsets: &HashMap::new(),
+            entries: &[],
         };
         let head = pairs(&[
             ("var.steps", "var.steps + 1"),
@@ -759,6 +786,39 @@ mod tests {
         assert_eq!(poses.get("cem#1")[2], 1.0);
     }
 
+    /// Fresh Animations' witch: its own `hat` bone sits in the shifted content of `body`.
+    #[test]
+    fn a_packs_bone_is_not_the_vanilla_part_of_its_name_and_moves_in_its_own_frame() {
+        let mut shifted = bone("cem#0", vec![]);
+        shifted.pose[1] = 24.0 - 18.0;
+        let model = bone(
+            "root",
+            vec![bone("head", vec![bone("hat", vec![])]), shifted],
+        );
+        let ids: HashMap<String, String> = [("cem#0".into(), "hat".into())].into();
+        let offsets: HashMap<String, [f32; 3]> = [("cem#0".into(), [0.0, 24.0, 0.0])].into();
+        let run = |entries: &[&str]| {
+            let names = Names {
+                model: &model,
+                vanilla: &|p| p.to_owned(),
+                ids: &ids,
+                offsets: &offsets,
+                entries,
+            };
+            let list = pairs(&[("var.was", "hat.ty"), ("hat.ty", "-20"), ("hat.tz", "var.was")]);
+            let steps = [("head".to_owned(), "head".to_owned(), list.as_slice())];
+            let animation = compile_animation("witch.jem", &names, &steps).unwrap();
+            let mut poses = Poses::new(&model);
+            animation.run_with(1, 1, |_| (), &mut poses);
+            (poses.get("hat")[1], poses.get("cem#0")[1], poses.get("cem#0")[2])
+        };
+        let vanilla = model.children[0].children[0].pose[1];
+        // It reads -18 and sets -20, both without the 24 the content is shifted by.
+        assert_eq!(run(&["head"]), (vanilla, 4.0, -18.0));
+        // A file with an entry for the vanilla part means that one.
+        assert_eq!(run(&["head", "hat"]).0, -20.0);
+    }
+
     #[test]
     fn nothing_to_run_without_valid_expressions() {
         let model = bone("root", vec![]);
@@ -767,6 +827,8 @@ mod tests {
             model: &model,
             vanilla: &|p| p.to_owned(),
             ids: &ids,
+            offsets: &HashMap::new(),
+            entries: &[],
         };
         let bad = pairs(&[("missing.rx", "1"), ("root.rx", "1 +")]);
         let entries = [("root".to_owned(), "root".to_owned(), bad.as_slice())];
@@ -780,6 +842,8 @@ mod tests {
             model,
             vanilla: &|p| p.to_owned(),
             ids: &ids,
+            offsets: &HashMap::new(),
+            entries: &[],
         };
         let list = pairs(list);
         let entries = [("root".to_owned(), "root".to_owned(), list.as_slice())];

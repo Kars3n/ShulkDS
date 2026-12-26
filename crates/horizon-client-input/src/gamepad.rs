@@ -226,6 +226,17 @@ impl Edges {
 pub const HOTBAR_PREVIOUS: &str = "pad.hotbarPrevious";
 pub const HOTBAR_NEXT: &str = "pad.hotbarNext";
 pub const ZOOM: &str = "pad.zoom";
+/// ShulkDS': the crafting menu, and the wheel of quick actions shown while it is held.
+pub const CRAFTING: &str = "pad.crafting";
+pub const QUICK_WHEEL: &str = "pad.quickWheel";
+
+/// Whether the game plays on two screens (ShulkDS), whose default buttons differ. iOS has one.
+pub fn dual_screen() -> bool {
+    static DUAL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *DUAL.get_or_init(|| {
+        !cfg!(target_os = "ios") && std::env::var("SHULKDS_DISABLED").as_deref() != Ok("1")
+    })
+}
 
 /// Bindable actions and their default buttons: vanilla key mappings (the
 /// game acts as their default key) and Horizon's pad-only actions. Start is
@@ -235,6 +246,10 @@ pub const ACTIONS: &[(&str, Option<Button>)] = &[
     ("key.drop", Some(Button::East)),
     ("key.swapOffhand", Some(Button::West)),
     ("key.inventory", Some(Button::North)),
+    // Their buttons are in `default_button`: the touch controls read this table's.
+    (CRAFTING, None),
+    (QUICK_WHEEL, None),
+    ("key.quickActions", None),
     (HOTBAR_PREVIOUS, Some(Button::LeftBumper)),
     (HOTBAR_NEXT, Some(Button::RightBumper)),
     ("key.use", Some(Button::LeftTrigger)),
@@ -253,6 +268,19 @@ pub const ACTIONS: &[(&str, Option<Button>)] = &[
     ("key.smoothCamera", None),
 ];
 
+/// The button a controller has an action on until the player picks another, with two screens
+/// (`dual`) or one. The wheel opens on Select, which `ACTIONS` gives the player list; with two
+/// screens West opens crafting, so the off hand swap starts unbound.
+fn default_button(action: &str, dual: bool) -> Option<Button> {
+    match action {
+        QUICK_WHEEL => Some(Button::Select),
+        "key.playerlist" => None,
+        CRAFTING if dual => Some(Button::West),
+        "key.swapOffhand" if dual => None,
+        _ => ACTIONS.iter().find(|a| a.0 == action).and_then(|a| a.1),
+    }
+}
+
 /// An action's name in the binds list: vanilla's translation key, or
 /// Horizon's own English for the pad-only actions.
 pub fn action_caption(action: &str) -> &str {
@@ -260,6 +288,8 @@ pub fn action_caption(action: &str) -> &str {
         HOTBAR_PREVIOUS => "Hotbar: Previous Slot",
         HOTBAR_NEXT => "Hotbar: Next Slot",
         ZOOM => "Zoom",
+        CRAFTING => "Crafting Menu",
+        QUICK_WHEEL => "Quick Wheel",
         other => other,
     }
 }
@@ -714,21 +744,27 @@ impl PadSettings {
         text
     }
     pub fn default_of(action: &str) -> Option<Button> {
-        ACTIONS.iter().find(|a| a.0 == action).and_then(|a| a.1)
+        default_button(action, dual_screen())
     }
     /// The button an action is bound to.
     pub fn binding(&self, action: &str) -> Option<Button> {
         match self.bindings.get(action) {
             Some(button) => *button,
-            None => Self::default_of(action),
+            // The crafting menu and the wheel leave their default button to an action the
+            // player put there: a sprint moved to X does not open crafting too.
+            None => Self::default_of(action).filter(|default| {
+                !matches!(action, CRAFTING | QUICK_WHEEL)
+                    || !self.bindings.values().any(|b| b.as_ref() == Some(default))
+            }),
         }
     }
     /// Bind an action (`None` unbinds); unknown actions are ignored.
     pub fn bind(&mut self, action: &str, button: Option<Button>) {
-        let Some((name, default)) = ACTIONS.iter().find(|a| a.0 == action) else {
+        let Some((name, _)) = ACTIONS.iter().find(|a| a.0 == action) else {
             return;
         };
-        if button == *default {
+        // The crafting menu and the wheel keep a default that was picked: unpicked, it yields.
+        if button == Self::default_of(action) && !matches!(*name, CRAFTING | QUICK_WHEEL) {
             self.bindings.remove(name);
         } else {
             self.bindings.insert(name, button);
@@ -743,7 +779,7 @@ impl PadSettings {
             .is_some_and(|b| self.actions_of(b).iter().any(|a| *a != action))
     }
     pub fn is_default(&self, action: &str) -> bool {
-        !self.bindings.contains_key(action)
+        self.binding(action) == Self::default_of(action)
     }
     /// The actions a button triggers, in `ACTIONS` order.
     pub fn actions_of(&self, button: Button) -> Vec<&'static str> {
@@ -1388,6 +1424,43 @@ mod tests {
                 "{action}"
             );
         }
+    }
+
+    #[test]
+    fn two_screens_keep_crafting_on_west_until_it_is_moved() {
+        assert_eq!(default_button(CRAFTING, true), Some(Button::West));
+        assert_eq!(default_button("key.swapOffhand", true), None);
+        // One screen (iOS): the off hand, as Bedrock's.
+        assert_eq!(default_button(CRAFTING, false), None);
+        assert_eq!(
+            default_button("key.swapOffhand", false),
+            Some(Button::West)
+        );
+
+        let mut s = PadSettings::default();
+        assert_eq!(s.actions_of(Button::West), [CRAFTING]);
+        assert_eq!(s.actions_of(Button::Select), [QUICK_WHEEL]);
+        // The off hand on X: only the off hand, and it is kept.
+        s.bind("key.swapOffhand", Some(Button::West));
+        assert_eq!(s.actions_of(Button::West), ["key.swapOffhand"]);
+        assert!(!s.conflicts("key.swapOffhand"));
+        assert_eq!(PadSettings::parse(&s.serialize()), s);
+        // Sprint on Select takes it from the wheel.
+        s.bind("key.sprint", Some(Button::Select));
+        assert_eq!(s.actions_of(Button::Select), ["key.sprint"]);
+        // Put back on X, crafting shares it, and says so.
+        s.bind(CRAFTING, Some(Button::West));
+        assert_eq!(s.actions_of(Button::West), ["key.swapOffhand", CRAFTING]);
+        assert!(s.conflicts(CRAFTING));
+        assert_eq!(PadSettings::parse(&s.serialize()), s);
+        // Unbound, X does nothing at all.
+        s.bind("key.swapOffhand", None);
+        s.bind(CRAFTING, None);
+        assert!(s.actions_of(Button::West).is_empty());
+        assert_eq!(PadSettings::parse(&s.serialize()), s);
+        // Quick Actions can be bound.
+        s.bind("key.quickActions", Some(Button::DPadRight));
+        assert_eq!(s.actions_of(Button::DPadRight), ["key.quickActions"]);
     }
 
     #[test]

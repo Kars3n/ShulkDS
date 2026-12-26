@@ -196,7 +196,10 @@ fn done_notice(done: Done, title: &str) -> String {
             format!("{title} is in. Close this and press Compile on its row to play with it.")
         }
         Done::ContentMod => format!("{title} is in. It loads the next time you start the game."),
-        Done::ResourcePack => format!("{title} is in. Turn it on in Options > Resource Packs."),
+        Done::ResourcePack => format!(
+            "{title} is in. Turn it on in {} > Resource Packs.",
+            horizon_client::options_ui::PACKS_MENU
+        ),
         Done::ShaderPack => format!("{title} is in. Choose it on the Shader Packs page."),
     }
 }
