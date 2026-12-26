@@ -906,6 +906,12 @@ impl Opt {
             ][s.file.int("textureFiltering").clamp(0, 2) as usize]),
             Opt::GraphicsBackend => tr(match s.horizon.api {
                 crate::graphics::GraphicsApi::OpenGl => "options.graphicsApi.opengl",
+                crate::graphics::GraphicsApi::Vulkan
+                    if !lang::has("options.graphicsApi.vulkan")
+                        && lang::has("options.graphicsApi.vulkanNonExperimental") =>
+                {
+                    "options.graphicsApi.vulkanNonExperimental"
+                }
                 crate::graphics::GraphicsApi::Vulkan => "options.graphicsApi.vulkan",
                 _ => "options.graphicsApi.default",
             }),
@@ -1627,7 +1633,9 @@ fn graphics_api_tooltip(s: &Settings) -> Text {
         lines.push(String::new());
     }
     lines.push(line("options.graphicsApi.tooltip"));
-    if s.horizon.api == crate::graphics::GraphicsApi::Vulkan {
+    if s.horizon.api == crate::graphics::GraphicsApi::Vulkan
+        && lang::has("options.graphicsApi.tooltip.vulkan")
+    {
         lines.push(String::new());
         lines.push(line("options.graphicsApi.tooltip.vulkan"));
     }
@@ -1638,7 +1646,7 @@ fn graphics_api_tooltip(s: &Settings) -> Text {
 const NATIVE_KEY: &str = "horizon.nativeModKey";
 
 /// Which long list a custom button's page opened.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CustomPick {
     Control,
     Keyboard,
@@ -1844,7 +1852,7 @@ impl Painter {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
     Diagnostics,
     Main,
@@ -2939,7 +2947,7 @@ fn pairs(opts: &[Opt]) -> Vec<Row> {
 /// (`OptionsUi::focused_text`).
 pub struct FocusedText {
     /// Which field: 0 the language search, 1 the settings search, 2 the pack search, 3 Skin
-    /// Customization's name, 4 a custom button's text.
+    /// Customization's name, 4 a custom button's text, 5 the graphics search.
     pub index: usize,
     /// It searches a list.
     pub search: bool,
@@ -2976,6 +2984,7 @@ impl OptionsUi {
     /// pack search, or Skin Customization's name.
     pub fn text_focused(&self) -> bool {
         match self.page() {
+            page if Self::graphics_page(page).is_some() => self.graphics.typing(),
             Page::Language => self.language_search.focused,
             Page::Packs => self
                 .pack_screen
@@ -2992,6 +3001,7 @@ impl OptionsUi {
             e.focused && x >= e.x && x < e.x + e.width && y >= e.y && y < e.y + e.height
         };
         match self.page() {
+            page if Self::graphics_page(page).is_some() => on(&self.graphics.search),
             Page::Language => on(&self.language_search),
             Page::Packs => self.pack_screen.as_ref().is_some_and(|p| p.search_at(x, y)),
             Page::Skin => self.profile_name.is_none() && on(&self.skin.name),
@@ -3007,6 +3017,7 @@ impl OptionsUi {
         }
         let edit = |e: &ui::EditBox| (e.value.clone(), (e.cursor, e.highlight), e.max_length);
         let (index, (value, selection, max)) = match self.page() {
+            page if Self::graphics_page(page).is_some() => (5, edit(&self.graphics.search)),
             Page::Language => (0, edit(&self.language_search)),
             Page::Packs => {
                 let s = self.pack_screen.as_ref()?.search_field();
@@ -3018,7 +3029,7 @@ impl OptionsUi {
         };
         Some(FocusedText {
             index,
-            search: index <= 2,
+            search: index <= 2 || index == 5,
             value,
             selection,
             max,
@@ -3042,6 +3053,7 @@ impl OptionsUi {
         let value = crate::clipboard::filter_text(text, false);
         let page = self.page();
         let edit = match page {
+            page if Self::graphics_page(page).is_some() => &mut self.graphics.search,
             Page::Packs => {
                 if let Some(p) = &mut self.pack_screen {
                     p.set_search(
@@ -3064,7 +3076,9 @@ impl OptionsUi {
         }
         edit.set_cursor(anchor, false);
         edit.set_cursor(cursor, true);
-        if changed && !matches!(page, Page::Skin | Page::CustomButton(_)) {
+        if changed && Self::graphics_page(page).is_some() {
+            self.graphics.searched();
+        } else if changed && !matches!(page, Page::Skin | Page::CustomButton(_)) {
             self.scroll = 0.0;
         }
     }
@@ -5022,28 +5036,35 @@ impl OptionsUi {
                         Act::KeyboardProfile,
                     ));
                 }
-                let label = |name: &str| {
+                // Translate each name once. The sort comparator used to translate
+                // both operands again for every comparison.
+                let mut mappings: Vec<_> = if keypad {
                     crate::keypad::ACTIONS
                         .iter()
-                        .find(|a| a.0 == name)
-                        .map_or_else(|| lang::get(name), |a| a.1.to_owned())
-                };
-                let mut mappings: Vec<(&str, &str)> = if keypad {
-                    crate::keypad::ACTIONS
-                        .iter()
-                        .map(|a| (a.0, "movement"))
+                        .map(|a| (a.0, "movement", a.1.to_owned()))
                         .collect()
                 } else {
-                    MAPPINGS.iter().map(|(n, _, c)| (*n, *c)).collect()
+                    MAPPINGS
+                        .iter()
+                        .map(|&(n, _, c)| (n, c, lang::get(n)))
+                        .collect()
                 };
                 let query = self.settings_search.value.to_lowercase();
-                mappings.retain(|(name, _)| {
-                    query.is_empty() || label(name).to_lowercase().contains(&query)
-                });
+                if !query.is_empty() {
+                    mappings.retain(|(_, _, label)| label.to_lowercase().contains(&query));
+                }
                 mappings.sort_by(|a, b| {
                     let ca = CATEGORIES.iter().position(|c| *c == a.1).unwrap_or(99);
                     let cb = CATEGORIES.iter().position(|c| *c == b.1).unwrap_or(99);
-                    ca.cmp(&cb).then_with(|| label(a.0).cmp(&label(b.0)))
+                    ca.cmp(&cb).then_with(|| a.2.cmp(&b.2))
+                });
+                // A filtered-out action can still share the displayed key.
+                let conflicts = (!keypad).then(|| s.keys.conflicting_keys());
+                let keypad_keys = keypad.then(|| {
+                    crate::keypad::ACTIONS
+                        .iter()
+                        .map(|a| (a.0, s.keypad.keys(a.0)))
+                        .collect::<std::collections::BTreeMap<_, _>>()
                 });
                 let row_left = cx - 170.0;
                 let scrollbar_x = row_left + 340.0 + 6.0 + 2.0;
@@ -5066,7 +5087,7 @@ impl OptionsUi {
                 let list_start = out.len();
                 let mut y = top + 2.0 - self.scroll;
                 let mut last_category = "";
-                for (name, category) in mappings {
+                for (name, category, caption) in mappings {
                     if category != last_category {
                         last_category = category;
                         rows.begin(&out, y);
@@ -5101,7 +5122,7 @@ impl OptionsUi {
                         h: 9.0,
                         kind: WKind::Text {
                             text: if keypad {
-                                Text::literal(label(name))
+                                Text::literal(caption)
                             } else {
                                 tr(name)
                             },
@@ -5111,30 +5132,21 @@ impl OptionsUi {
                         list: false,
                         row: 0,
                     });
-                    let key = if keypad {
-                        s.keypad
-                            .keys(name)
+                    let (key, conflict) = if let Some(keys) = &keypad_keys {
+                        let key = keys[name]
                             .first()
-                            .cloned()
-                            .unwrap_or_else(|| "key.keyboard.unknown".into())
+                            .map_or("key.keyboard.unknown", String::as_str);
+                        let conflict = key != "key.keyboard.unknown"
+                            && keys.iter().any(|(&other, bound)| {
+                                other != name && bound.iter().any(|k| k == key)
+                            });
+                        (key, conflict)
                     } else {
-                        s.keys.get(name).to_owned()
+                        let key = s.keys.get(name);
+                        (key, conflicts.as_ref().is_some_and(|c| c.contains(key)))
                     };
-                    let mut message = keybinds::display_name(&key);
-                    let conflicts: Vec<_> = if keypad {
-                        crate::keypad::ACTIONS
-                            .iter()
-                            .filter(|a| {
-                                a.0 != name
-                                    && s.keypad.keys(a.0).contains(&key)
-                                    && key != "key.keyboard.unknown"
-                            })
-                            .map(|a| a.0)
-                            .collect()
-                    } else {
-                        s.keys.conflicts(name)
-                    };
-                    if !conflicts.is_empty() {
+                    let mut message = keybinds::display_name(key);
+                    if conflict {
                         message = Text::literal("[ ")
                             .append(message.with_color(text::WHITE))
                             .append(" ]")
@@ -5152,16 +5164,8 @@ impl OptionsUi {
                     }
                     let reset_x = scrollbar_x - 50.0 - 10.0;
                     let change_x = reset_x - 5.0 - 75.0;
-                    let name_static = if keypad {
-                        crate::keypad::ACTIONS
-                            .iter()
-                            .find(|a| a.0 == name)
-                            .map_or("", |a| a.0)
-                    } else {
-                        MAPPINGS.iter().find(|m| m.0 == name).map_or("", |m| m.0)
-                    };
-                    out.push(button(change_x, y, 75.0, message, Act::Key(name_static)));
-                    if !conflicts.is_empty() {
+                    out.push(button(change_x, y, 75.0, message, Act::Key(name)));
+                    if conflict {
                         out.push(Widget {
                             x: change_x - 6.0,
                             y: y + 1.0,
@@ -5176,13 +5180,7 @@ impl OptionsUi {
                             row: 0,
                         });
                     }
-                    let reset = button(
-                        reset_x,
-                        y,
-                        50.0,
-                        tr("controls.reset"),
-                        Act::ResetKey(name_static),
-                    );
+                    let reset = button(reset_x, y, 50.0, tr("controls.reset"), Act::ResetKey(name));
                     out.push(
                         if (keypad && !s.keypad.bindings.contains_key(name))
                             || (!keypad && s.keys.is_default(name))
@@ -8072,7 +8070,7 @@ impl OptionsUi {
                 }
             }
             Page::Graphics | Page::GraphicsAdvanced | Page::GraphicsHdr => {
-                self.graphics.search.focused = focused;
+                self.graphics.focus_search(focused);
             }
             _ => self.settings_search.focused = focused,
         }
@@ -8090,11 +8088,13 @@ impl OptionsUi {
             }
             Page::Graphics | Page::GraphicsAdvanced | Page::GraphicsHdr => {
                 self.graphics.search.set_value("");
-                self.graphics.search.focused = false;
+                self.graphics.searched();
+                self.graphics.focus_search(false);
             }
             _ => {
                 self.settings_search.set_value("");
                 self.settings_search.focused = false;
+                self.found = None;
             }
         }
     }
@@ -8214,7 +8214,9 @@ impl OptionsUi {
         atlas: &HudAtlas,
         query: &str,
     ) -> (Vec<ShulkdsOptRow>, Vec<Act>) {
-        let mut all: Vec<(String, ShulkdsOptRow, Act)> = Vec::new();
+        let has = |text: &str| text.to_lowercase().contains(query);
+        let mut by_name = false;
+        let mut matches = Vec::new();
         let mut seen: Vec<Page> = Vec::new();
         let mut next = std::collections::VecDeque::from([vec![Page::Main]]);
         while let Some(stack) = next.pop_front() {
@@ -8235,12 +8237,13 @@ impl OptionsUi {
             ) {
                 continue;
             }
-            let tabs = if Self::graphics_page(page).is_some() {
-                crate::graphics_ui::Page::ALL.map(Some).to_vec()
+            let tabs = crate::graphics_ui::Page::ALL.map(Some);
+            let tabs: &[_] = if Self::graphics_page(page).is_some() {
+                &tabs
             } else {
-                vec![None]
+                &[None]
             };
-            for tab in tabs {
+            for &tab in tabs {
                 let mut ui = OptionsUi {
                     stack: stack.clone(),
                     in_world: self.in_world,
@@ -8267,12 +8270,24 @@ impl OptionsUi {
                         | ShulkdsOptKind::GraphicsAction { .. } => None,
                         _ => continue,
                     };
-                    let mut path = stack[1..].to_vec();
-                    let found = if let Some(Act::Push(to)) = act {
-                        path.push(*to);
+                    // Visit every linked page, but only build a result path for a hit.
+                    if let Some(Act::Push(to)) = act {
                         let mut stack = stack.clone();
                         stack.push(*to);
                         next.push_back(stack);
+                    }
+                    if has(&row.label) {
+                        if !by_name {
+                            // Descriptions are only a fallback if no label matched.
+                            matches.clear();
+                            by_name = true;
+                        }
+                    } else if by_name || !has(&row.tooltip) {
+                        continue;
+                    }
+                    let mut path = stack[1..].to_vec();
+                    let found = if let Some(Act::Push(to)) = act {
+                        path.push(*to);
                         Act::Found {
                             path,
                             tab: None,
@@ -8285,19 +8300,14 @@ impl OptionsUi {
                             row: Some(row.label.clone()),
                         }
                     };
-                    all.push((under.clone(), row, found));
+                    matches.push((under.clone(), row, found));
                 }
             }
         }
-        let has = |text: &str| text.to_lowercase().contains(query);
-        let by_name = all.iter().any(|(_, row, _)| has(&row.label));
         let mut rows = Vec::new();
-        let mut acts = Vec::new();
+        let mut acts = Vec::with_capacity(matches.len());
         let mut last = String::new();
-        for (under, row, act) in all {
-            if !has(if by_name { &row.label } else { &row.tooltip }) {
-                continue;
-            }
+        for (under, row, act) in matches {
             if under != last {
                 rows.push(ShulkdsOptRow::header(&under));
                 last = under;
@@ -8370,35 +8380,36 @@ impl OptionsUi {
         if Self::graphics_page(page).is_some() {
             let active_gp = self.graphics.page();
             let q = self.graphics.search.value.trim().to_lowercase();
-            for (gp, groups) in crate::graphics_ui::rows_for(self.phone_menu) {
+            for &(gp, ref groups) in crate::graphics_ui::layout(self.phone_menu) {
                 if q.is_empty() && gp != active_gp {
                     continue;
                 }
                 let mut page_added = false;
                 for (group_name, settings) in groups {
-                    let matched: Vec<_> = settings
-                        .into_iter()
-                        .filter(|st| crate::graphics_ui::shown(st.item, s))
-                        .filter(|st| {
-                            if q.is_empty() {
-                                return true;
+                    let mut group_added = false;
+                    for st in settings {
+                        if !crate::graphics_ui::shown(st.item, s) {
+                            continue;
+                        }
+                        let full = st.item.label(s).plain();
+                        if !q.is_empty() {
+                            let caption = full.split_once(": ").map_or(full.as_str(), |(k, _)| k);
+                            if !caption.to_lowercase().contains(&q)
+                                && !st.text.to_lowercase().contains(&q)
+                            {
+                                continue;
                             }
-                            let cap = st.item.shulkds_caption(s).to_lowercase();
-                            cap.contains(&q) || st.text.to_lowercase().contains(&q)
-                        })
-                        .collect();
-                    if matched.is_empty() {
-                        continue;
-                    }
-                    if !q.is_empty() && !page_added {
-                        rows.push(ShulkdsOptRow::header(gp.name()));
-                        page_added = true;
-                    }
-                    rows.push(ShulkdsOptRow::header(group_name));
-                    for st in matched {
+                            if !page_added {
+                                rows.push(ShulkdsOptRow::header(gp.name()));
+                                page_added = true;
+                            }
+                        }
+                        if !group_added {
+                            rows.push(ShulkdsOptRow::header(group_name));
+                            group_added = true;
+                        }
                         let blocked = st.item.shulkds_blocked(s);
                         let active = st.item.shulkds_available() && blocked.is_none();
-                        let full = st.item.label(s).plain();
                         let (label, value) = split_option_label(&full);
                         let mut tip = st.text.to_owned();
                         if let Some(reason) = blocked {
@@ -8435,6 +8446,9 @@ impl OptionsUi {
                         });
                     }
                 }
+            }
+            if !q.is_empty() && rows.is_empty() && self.phone_menu {
+                rows.push(ShulkdsOptRow::note(&tr("cavernds.search.none").plain()));
             }
             return ShulkdsPageModel {
                 page,
@@ -8860,7 +8874,7 @@ impl OptionsUi {
 }
 
 /// Kind of control inside a ShulkDS dual-screen options row.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ShulkdsOptKind {
     Header,
     Note,
@@ -8912,7 +8926,7 @@ pub enum ShulkdsOptKind {
 }
 
 /// One row rendered in the ShulkDS bottom-screen options menu.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ShulkdsOptRow {
     pub label: String,
     pub tooltip: String,
@@ -8949,7 +8963,7 @@ impl ShulkdsOptRow {
 }
 
 /// Structured page snapshot exported by `OptionsUi` for ShulkDS dual-screen rendering.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ShulkdsPageModel {
     pub page: Page,
     pub is_root: bool,
@@ -10114,7 +10128,7 @@ mod tests {
         );
         lang::set(lang::Language::load(&[&root], "en_us"));
         let mut s = Settings::default();
-        assert_eq!(Opt::ExclusiveMode.label(&s).plain(), "Setting unavailable");
+        assert_eq!(Opt::ExclusiveMode.label(&s).plain(), "Setting Unavailable");
         s.video_modes = vec![mode(1280, 60.0), mode(1920, 144.0), mode(2560, 59.94)];
         assert_eq!(
             Opt::ExclusiveMode.label(&s).plain(),
@@ -10123,17 +10137,17 @@ mod tests {
         Opt::ExclusiveMode.set_slider(&mut s, 2.0 / 3.0);
         assert_eq!(
             Opt::ExclusiveMode.label(&s).plain(),
-            "Exclusive Fullscreen Mode: 1920x1080@144 (24bit)"
+            "Exclusive Fullscreen Mode: 1920x1080@144 (24-bit)"
         );
         Opt::ExclusiveMode.set_slider(&mut s, 1.0);
         assert_eq!(
             Opt::ExclusiveMode.label(&s).plain(),
-            "Exclusive Fullscreen Mode: 2560x1440@59.94 (24bit)"
+            "Exclusive Fullscreen Mode: 2560x1440@59.94 (24-bit)"
         );
         s.horizon.api = GraphicsApi::Vulkan;
         assert_eq!(
             Opt::GraphicsBackend.label(&s).plain(),
-            "Graphics API: Prefer Vulkan (Experimental)"
+            "Graphics API: Prefer Vulkan"
         );
         assert!(
             graphics_api_tooltip(&s)
@@ -10141,11 +10155,9 @@ mod tests {
                 .starts_with("Requires a game restart to take effect.\n\n")
         );
         s.startup_api = GraphicsApi::Vulkan;
-        assert!(
-            graphics_api_tooltip(&s)
-                .plain()
-                .starts_with("Which graphics API")
-        );
+        let api_tip = graphics_api_tooltip(&s).plain();
+        assert!(api_tip.starts_with("Which graphics API"));
+        assert!(!api_tip.contains("options.graphicsApi.tooltip.vulkan"));
         s.file
             .set("maxAnisotropyBit", crate::options_file::V::Int(2));
         s.file
@@ -11424,9 +11436,77 @@ mod tests {
             }
             assert!(ui.shulkds_page_model(&s, &atlas).is_root);
         }
+        // A description can match before a later label. Only the labels win.
+        ui.settings_search.set_value("quick button");
+        let by_name = ui.shulkds_page_model(&s, &atlas);
+        assert_eq!(by_name.acts.len(), 6);
+        assert!(by_name.acts.iter().all(|act| matches!(
+            act,
+            Act::Found { row: Some(label), .. } if label.starts_with("Quick Button ")
+        )));
+        // Without a label hit the original description fallback still works.
+        ui.settings_search.set_value("two to a row");
+        let by_description = ui.shulkds_page_model(&s, &atlas);
+        assert_eq!(by_description.acts, by_name.acts);
         ui.settings_search.set_value("zzzz");
         let none = ui.shulkds_page_model(&s, &atlas);
         assert!(none.acts.is_empty() && none.rows.len() == 1);
+    }
+
+    #[test]
+    fn phone_graphics_tabs_stay_available_even_when_no_row_matches() {
+        let atlas = atlas();
+        let mut ui = OptionsUi::default();
+        ui.set_phone_menu(true);
+        ui.push(Page::Graphics);
+        let s = Settings::default();
+        let tabs = ui.shulkds_graphics_pages(&s);
+        assert_eq!(tabs.len(), crate::graphics_ui::Page::ALL.len());
+        ui.shulkds_set_search_focused(&atlas, true);
+        ui.type_text(&atlas, "no-such-graphics-setting");
+        let empty = ui.shulkds_page_model(&s, &atlas);
+        assert_eq!(empty.rows.len(), 1);
+        assert!(matches!(empty.rows[0].kind, ShulkdsOptKind::Note));
+        assert_eq!(ui.shulkds_graphics_pages(&s), tabs);
+        ui.shulkds_clear_search(&atlas);
+        for (page, _) in tabs {
+            ui.shulkds_set_graphics_page(page);
+            assert!(!ui.shulkds_page_model(&s, &atlas).rows.is_empty());
+            let active: Vec<_> = ui
+                .shulkds_graphics_pages(&s)
+                .into_iter()
+                .filter_map(|(p, active)| active.then_some(p))
+                .collect();
+            assert_eq!(active, [page]);
+        }
+    }
+
+    #[test]
+    fn split_graphics_find_routes_typing_and_edits_to_the_same_field() {
+        let atlas = atlas();
+        let mut ui = OptionsUi::default();
+        let mut s = Settings::default();
+        ui.set_phone_menu(true);
+        for page in [Page::Graphics, Page::GraphicsAdvanced, Page::GraphicsHdr] {
+            ui.open_at(false, page);
+            ui.shulkds_set_search_focused(&atlas, true);
+            assert!(ui.typing() && ui.text_focused());
+            ui.type_text(&atlas, "cloudd");
+            ui.key(&mut s, &atlas, winit::keyboard::KeyCode::Backspace, None);
+            let field = ui.focused_text().unwrap();
+            assert!(field.search);
+            assert_eq!(field.value, "cloud");
+            assert_eq!(field.selection, (5, 5));
+            let hits = ui.shulkds_page_model(&s, &atlas);
+            assert!(hits.rows.iter().any(|r| r.preview_key == "clouds"));
+            ui.set_focused_text(&atlas, "fog", 3, 1);
+            assert_eq!(ui.shulkds_search_value(), "fog");
+            assert_eq!(ui.focused_text().unwrap().selection, (3, 1));
+            ui.shulkds_clear_search(&atlas);
+            assert_eq!(ui.shulkds_search_value(), "");
+            assert!(!ui.typing());
+            assert!(ui.focused_text().is_none());
+        }
     }
 
     #[test]

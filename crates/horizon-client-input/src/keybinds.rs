@@ -2,7 +2,7 @@
 //! defaults, `key_<name>:key.keyboard.x` persistence, display names, and the
 //! translation of rebound physical keys back to the default keys the game
 //! logic listens for.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use winit::{event::MouseButton, keyboard::KeyCode};
 
 /// (name, default key, category) in Options.keyMappings order.
@@ -379,6 +379,22 @@ impl KeyBinds {
     pub fn reset_all(&mut self) {
         *self = Self::default();
     }
+    /// Conflict marks for the entire list in one pass. The tooltip still uses
+    /// `conflicts` for the names of the other actions in mapping order.
+    pub fn conflicting_keys(&self) -> HashSet<&str> {
+        let mut defaults = HashMap::with_capacity(MAPPINGS.len());
+        let mut conflicts = HashSet::new();
+        for &(name, default, _) in MAPPINGS {
+            let key = self.get(name);
+            if key != "key.keyboard.unknown"
+                && let Some(other_default) = defaults.insert(key, default)
+                && (key != default || key != other_default)
+            {
+                conflicts.insert(key);
+            }
+        }
+        conflicts
+    }
     /// Mappings sharing `name`'s key (KeyMapping.same), for conflict marks.
     pub fn conflicts(&self, name: &str) -> Vec<&'static str> {
         let key = self.get(name);
@@ -521,6 +537,35 @@ impl KeyBinds {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn list_conflicts_agree_with_individual_tooltips() {
+        let mut keys = KeyBinds::default();
+        let check = |keys: &KeyBinds| {
+            let marked = keys.conflicting_keys();
+            for &(name, _, _) in MAPPINGS {
+                assert_eq!(
+                    marked.contains(keys.get(name)),
+                    !keys.conflicts(name).is_empty(),
+                    "{name}"
+                );
+            }
+        };
+        check(&keys);
+        // Shared defaults, an added third binding, and two unbound actions.
+        for (name, key) in [
+            ("key.forward", "key.mouse.middle"),
+            ("key.attack", "key.mouse.middle"),
+            ("key.use", "key.mouse.left"),
+            ("key.attack", "key.keyboard.unknown"),
+            ("key.forward", "key.keyboard.unknown"),
+        ] {
+            keys.set(name, key);
+            check(&keys);
+        }
+        keys.reset_all();
+        check(&keys);
+    }
     #[test]
     fn container_mouse_hotkeys_follow_slot_bindings_and_pick_item_priority() {
         for button in [MouseButton::Back, MouseButton::Forward, MouseButton::Middle] {

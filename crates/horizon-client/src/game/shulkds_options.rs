@@ -24,6 +24,7 @@ use horizon_client::{
 use horizon_theme::{DARK, abgr};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 #[inline]
 const fn rgba(r: u8, g: u8, b: u8, a: u8) -> u32 {
@@ -76,10 +77,37 @@ const DOCK_H: f32 = 19.0;
 const CHIP_BAR_H: f32 = 16.0;
 const DRAG_THRESHOLD_PX: f32 = 5.0;
 
+#[derive(Clone, Copy)]
 enum PreviewMode {
     Missing,
     Static,
     Fade,
+}
+
+struct PreviewPixels {
+    key: &'static str,
+    first: Vec<u8>,
+    second: Option<Vec<u8>>,
+}
+
+impl PreviewPixels {
+    fn decode(key: &'static str) -> Option<Self> {
+        if shulkds_option_preview_has_fade(key)
+            && let Some((first, second)) = shulkds_option_preview_fade_pair_rgba(key)
+        {
+            return Some(Self {
+                key,
+                first,
+                second: Some(second),
+            });
+        }
+        let (_, _, first) = shulkds_option_preview_rgba(key)?;
+        Some(Self {
+            key,
+            first,
+            second: None,
+        })
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -134,26 +162,24 @@ pub(super) struct ShulkdsOptionsState {
     hits: Vec<OptHitRect>,
     slider_tracks: Vec<(usize, [f32; 4], ActiveSlider)>,
     list_bounds: [f32; 4],
-    pointer_down: bool,
+    pub(super) pointer_down: bool,
     pointer_start: (f32, f32),
     pointer_last: (f32, f32),
     drag_scrolling: bool,
     active_slider: Option<(ActiveSlider, [f32; 4])>,
     scrollbar_drag: bool,
-    uploaded_preview: Option<&'static str>,
-    preview_rgba_cache: Option<(&'static str, Vec<u8>)>,
-    uploaded_preview_b: Option<&'static str>,
-    preview_b_rgba_cache: Option<(&'static str, Vec<u8>)>,
+    uploaded_preview: Option<(&'static str, PreviewMode)>,
+    recent_previews: Vec<PreviewPixels>,
     preview_fade_started: std::time::Instant,
-    last_model: Option<ShulkdsPageModel>,
-    last_focused_info: FocusedInfo,
+    last_model: Option<Arc<ShulkdsPageModel>>,
+    model_revision: u64,
+    prepared_for_bottom: bool,
 }
 
-#[derive(Clone, Debug)]
-struct FocusedInfo {
-    title: String,
-    value: Option<String>,
-    description: String,
+struct FocusedInfo<'a> {
+    title: &'a str,
+    value: Option<&'a str>,
+    description: &'a str,
     badge: Option<&'static str>,
     preview_key: &'static str,
     pack_icon: Option<(bool, usize)>,
@@ -180,41 +206,81 @@ impl Default for ShulkdsOptionsState {
             active_slider: None,
             scrollbar_drag: false,
             uploaded_preview: None,
-            preview_rgba_cache: None,
-            uploaded_preview_b: None,
-            preview_b_rgba_cache: None,
+            recent_previews: Vec::new(),
             preview_fade_started: std::time::Instant::now(),
             last_model: None,
-            last_focused_info: FocusedInfo {
-                title: "Options".to_owned(),
-                value: None,
-                description:
-                    "Customize video, audio, controls, mods, and handheld dual-screen preferences."
-                        .to_owned(),
-                badge: None,
-                preview_key: "",
-                pack_icon: None,
-                is_skin_page: false,
-                waiting_bind: None,
-            },
+            model_revision: 0,
+            prepared_for_bottom: false,
         }
     }
 }
 
 impl ShulkdsOptionsState {
+    /// A modal can skip the upper HUD, and the lower screen can skip a redraw.
+    /// Only share a snapshot between the two draws of the very same frame.
+    pub(super) fn begin_frame(&mut self, in_options: bool) {
+        self.prepared_for_bottom = false;
+        if !in_options {
+            self.last_model = None;
+            self.uploaded_preview = None;
+            self.recent_previews.clear();
+        }
+    }
+
+    fn bottom_model(&self) -> Option<Arc<ShulkdsPageModel>> {
+        if self.prepared_for_bottom {
+            self.last_model.clone()
+        } else {
+            None
+        }
+    }
+
+    /// Keep the last three selections while browsing (at most six 512×288 RGBA
+    /// images, 3.375 MiB). Returning to a nearby row then skips both PNG decodes.
+    fn preview_pixels(&mut self, key: &'static str) -> Option<&PreviewPixels> {
+        let recent = &mut self.recent_previews;
+        let pixels = if let Some(i) = recent.iter().position(|p| p.key == key) {
+            recent.remove(i)
+        } else {
+            let pixels = PreviewPixels::decode(key)?;
+            if recent.len() == 3 {
+                recent.remove(0);
+            }
+            pixels
+        };
+        recent.push(pixels);
+        recent.last()
+    }
+
+    fn remember_model(&mut self, model: ShulkdsPageModel) -> Arc<ShulkdsPageModel> {
+        if let Some(last) = &self.last_model
+            && **last == model
+        {
+            return Arc::clone(last);
+        }
+        self.model_revision = self.model_revision.wrapping_add(1);
+        let model = Arc::new(model);
+        self.last_model = Some(Arc::clone(&model));
+        model
+    }
+
     pub(super) fn reset_on_open(&mut self) {
         self.scroll = 0.0;
         self.max_scroll = 0.0;
         self.focus_row = 0;
         self.last_page_key = 0;
+        self.cancel_pointer();
+        self.uploaded_preview = None;
+        self.preview_fade_started = std::time::Instant::now();
+        self.last_model = None;
+        self.begin_frame(true);
+    }
+
+    pub(super) fn cancel_pointer(&mut self) {
         self.pointer_down = false;
         self.drag_scrolling = false;
         self.active_slider = None;
         self.scrollbar_drag = false;
-        self.uploaded_preview = None;
-        self.uploaded_preview_b = None;
-        self.preview_fade_started = std::time::Instant::now();
-        self.last_model = None;
     }
 }
 
@@ -529,11 +595,16 @@ fn list_row_height(atlas: &HudAtlas, row: &ShulkdsOptRow, w: f32) -> f32 {
     (lines.max(1) as f32 * 9.5 + 4.0).max(ROW_H_NOTE)
 }
 
-fn page_identity_key(model: &ShulkdsPageModel, gfx_page: Option<graphics_ui::Page>) -> u64 {
+fn page_identity_key(
+    model: &ShulkdsPageModel,
+    gfx_page: Option<graphics_ui::Page>,
+    search: &str,
+) -> u64 {
     let mut h = DefaultHasher::new();
-    format!("{:?}", model.page).hash(&mut h);
+    model.page.hash(&mut h);
     model.title.hash(&mut h);
     model.is_root.hash(&mut h);
+    search.hash(&mut h);
     if let Some(gp) = gfx_page {
         (gp as u8).hash(&mut h);
     }
@@ -599,19 +670,16 @@ fn wrap_lines(atlas: &HudAtlas, text: &str, max_w: f32, max_lines: usize) -> Vec
         }
         let mut cur = String::new();
         for word in trimmed.split_whitespace() {
-            let candidate = if cur.is_empty() {
-                word.to_owned()
-            } else {
-                format!("{cur} {word}")
-            };
-            if atlas.font.width(&candidate) <= max_w {
-                cur = candidate;
-            } else {
-                if !cur.is_empty() {
-                    lines.push(cur);
-                    if lines.len() >= max_lines {
-                        return lines;
-                    }
+            let prev = cur.len();
+            if prev != 0 {
+                cur.push(' ');
+            }
+            cur.push_str(word);
+            if prev != 0 && atlas.font.width(&cur) > max_w {
+                cur.truncate(prev);
+                lines.push(cur);
+                if lines.len() >= max_lines {
+                    return lines;
                 }
                 cur = word.to_owned();
             }
@@ -641,7 +709,7 @@ impl Game<'_> {
         })
     }
 
-    fn refresh_shulkds_options_model(&mut self) -> ShulkdsPageModel {
+    fn refresh_shulkds_options_model(&mut self) -> Arc<ShulkdsPageModel> {
         let model = self
             .ui
             .options
@@ -651,7 +719,7 @@ impl Game<'_> {
             Page::Graphics | Page::GraphicsAdvanced | Page::GraphicsHdr
         )
         .then(|| self.ui.options.graphics_page_active());
-        let pkey = page_identity_key(&model, gfx_page);
+        let pkey = page_identity_key(&model, gfx_page, self.ui.options.shulkds_search_value());
         if pkey != self.shulkds_options.last_page_key {
             self.shulkds_options.last_page_key = pkey;
             self.shulkds_options.confirm_reset = false;
@@ -675,12 +743,10 @@ impl Game<'_> {
             self.shulkds_options.focus_row = idx;
             self.shulkds_options.reveal_focus = true;
         }
-        self.shulkds_options.last_focused_info = self.build_focused_info(&model);
-        self.shulkds_options.last_model = Some(model.clone());
-        model
+        self.shulkds_options.remember_model(model)
     }
 
-    fn build_focused_info(&self, model: &ShulkdsPageModel) -> FocusedInfo {
+    fn build_focused_info<'a>(&self, model: &'a ShulkdsPageModel) -> FocusedInfo<'a> {
         let waiting_bind = self.ui.options.shulkds_waiting_for_bind();
         let is_skin_page = model.page == Page::Skin;
         let focused = model
@@ -695,28 +761,24 @@ impl Game<'_> {
                 | ShulkdsOptKind::GraphicsToggle { value_text, .. }
                 | ShulkdsOptKind::GraphicsAction { value_text, .. }
                 | ShulkdsOptKind::Toggle { value_text, .. } => {
-                    (!value_text.is_empty()).then(|| value_text.clone())
+                    (!value_text.is_empty()).then_some(value_text.as_str())
                 }
-                ShulkdsOptKind::Action { value, .. } => value.clone(),
-                ShulkdsOptKind::Language { selected, .. } => {
-                    (!*selected).then(|| "Select".to_owned())
-                }
+                ShulkdsOptKind::Action { value, .. } => value.as_deref(),
+                ShulkdsOptKind::Language { selected, .. } => (!*selected).then_some("Select"),
                 ShulkdsOptKind::Pack { selected, .. } => {
-                    Some(if *selected { "Enabled" } else { "Available" }.to_owned())
+                    Some(if *selected { "Enabled" } else { "Available" })
                 }
                 _ => None,
             };
-            let title = clean_label(&row.label).to_owned();
+            let title = clean_label(&row.label);
             let raw_desc = if !row.tooltip.trim().is_empty() {
-                row.tooltip.clone()
-            } else if let Some(fb) = fallback_row_description(&title) {
-                fb.to_owned()
+                row.tooltip.as_str()
             } else {
-                model.description.clone()
+                fallback_row_description(title).unwrap_or(&model.description)
             };
             // Avoid repeating the exact title as the first line of the description (SDS-019).
             let desc = match raw_desc.split_once('\n') {
-                Some((first, rest)) if first.trim() == title.trim() => rest.trim_start().to_owned(),
+                Some((first, rest)) if first.trim() == title.trim() => rest.trim_start(),
                 _ => raw_desc,
             };
             let pack_icon = match &row.kind {
@@ -737,9 +799,9 @@ impl Game<'_> {
             }
         } else {
             FocusedInfo {
-                title: model.title.clone(),
+                title: &model.title,
                 value: None,
-                description: model.description.clone(),
+                description: &model.description,
                 badge: None,
                 preview_key: if is_skin_page { "skin" } else { "" },
                 pack_icon: None,
@@ -750,113 +812,37 @@ impl Game<'_> {
     }
 
     fn upload_preview_patch(&mut self, batch: &mut HudBatch, key: &'static str) -> PreviewMode {
-        let Some(rect_a) = self
-            .gui
-            .atlas
-            .sprites
-            .get(SHULKDS_OPTION_PREVIEW_SPRITE)
-            .copied()
-        else {
+        let atlas = &self.gui.atlas;
+        let Some(rect) = atlas.sprites.get(SHULKDS_OPTION_PREVIEW_SPRITE) else {
             return PreviewMode::Missing;
         };
-        if self.shulkds_options.uploaded_preview != Some(key) {
-            self.shulkds_options.preview_fade_started = std::time::Instant::now();
-            self.shulkds_options.uploaded_preview_b = None;
-            if shulkds_option_preview_has_fade(key) {
-                let pair_owned = if self
-                    .shulkds_options
-                    .preview_rgba_cache
-                    .as_ref()
-                    .is_some_and(|(k, _)| *k == key)
-                    && self
-                        .shulkds_options
-                        .preview_b_rgba_cache
-                        .as_ref()
-                        .is_some_and(|(k, _)| *k == key)
-                {
-                    match (
-                        self.shulkds_options.preview_rgba_cache.as_ref(),
-                        self.shulkds_options.preview_b_rgba_cache.as_ref(),
-                    ) {
-                        (Some((_, a)), Some((_, b))) => Some((a.clone(), b.clone())),
-                        _ => None,
-                    }
-                } else {
-                    let decoded = shulkds_option_preview_fade_pair_rgba(key);
-                    if let Some((ref a, ref b)) = decoded {
-                        self.shulkds_options.preview_rgba_cache = Some((key, a.clone()));
-                        self.shulkds_options.preview_b_rgba_cache = Some((key, b.clone()));
-                    }
-                    decoded
-                };
-                if let (Some((pixels_a, pixels_b)), Some(rect_b)) = (
-                    pair_owned,
-                    self.gui
-                        .atlas
-                        .sprites
-                        .get(SHULKDS_OPTION_PREVIEW_B_SPRITE)
-                        .copied(),
-                ) {
-                    let xa = (rect_a.u0 * self.gui.atlas.width as f32).round() as u32;
-                    let ya = (rect_a.v0 * self.gui.atlas.height as f32).round() as u32;
-                    let xb = (rect_b.u0 * self.gui.atlas.width as f32).round() as u32;
-                    let yb = (rect_b.v0 * self.gui.atlas.height as f32).round() as u32;
-                    batch.patches.push(Patch {
-                        x: xa,
-                        y: ya,
-                        width: SHULKDS_OPTION_PREVIEW_W,
-                        height: SHULKDS_OPTION_PREVIEW_H,
-                        rgba: pixels_a,
-                    });
-                    batch.patches.push(Patch {
-                        x: xb,
-                        y: yb,
-                        width: SHULKDS_OPTION_PREVIEW_W,
-                        height: SHULKDS_OPTION_PREVIEW_H,
-                        rgba: pixels_b,
-                    });
-                    self.shulkds_options.uploaded_preview = Some(key);
-                    self.shulkds_options.uploaded_preview_b = Some(key);
-                    return PreviewMode::Fade;
-                }
-            }
-            let rgba_owned = if self
-                .shulkds_options
-                .preview_rgba_cache
-                .as_ref()
-                .is_some_and(|(k, _)| *k == key)
-            {
-                self.shulkds_options
-                    .preview_rgba_cache
-                    .as_ref()
-                    .map(|(_, b)| b.clone())
-            } else {
-                let decoded = shulkds_option_preview_rgba(key).map(|(_, _, b)| b);
-                if let Some(ref b) = decoded {
-                    self.shulkds_options.preview_rgba_cache = Some((key, b.clone()));
-                }
-                decoded
-            };
-            let Some(pixels) = rgba_owned else {
-                return PreviewMode::Missing;
-            };
-            let x = (rect_a.u0 * self.gui.atlas.width as f32).round() as u32;
-            let y = (rect_a.v0 * self.gui.atlas.height as f32).round() as u32;
-            batch.patches.push(Patch {
-                x,
-                y,
-                width: SHULKDS_OPTION_PREVIEW_W,
-                height: SHULKDS_OPTION_PREVIEW_H,
-                rgba: pixels,
-            });
-            self.shulkds_options.uploaded_preview = Some(key);
-            return PreviewMode::Static;
+        if let Some((uploaded, mode)) = self.shulkds_options.uploaded_preview
+            && uploaded == key
+        {
+            return mode;
         }
-        if self.shulkds_options.uploaded_preview_b == Some(key) {
+        let Some(pixels) = self.shulkds_options.preview_pixels(key) else {
+            return PreviewMode::Missing;
+        };
+        let patch = |u: f32, v: f32, data: &[u8]| Patch {
+            x: (u * atlas.width as f32).round() as u32,
+            y: (v * atlas.height as f32).round() as u32,
+            width: SHULKDS_OPTION_PREVIEW_W,
+            height: SHULKDS_OPTION_PREVIEW_H,
+            rgba: data.to_vec(),
+        };
+        batch.patches.push(patch(rect.u0, rect.v0, &pixels.first));
+        let mode = if let Some(second) = &pixels.second
+            && let Some(rect) = atlas.sprites.get(SHULKDS_OPTION_PREVIEW_B_SPRITE)
+        {
+            batch.patches.push(patch(rect.u0, rect.v0, second));
             PreviewMode::Fade
         } else {
             PreviewMode::Static
-        }
+        };
+        self.shulkds_options.preview_fade_started = std::time::Instant::now();
+        self.shulkds_options.uploaded_preview = Some((key, mode));
+        mode
     }
 
     /// Computes `(blend_b_0_to_1, show_label_b)` for a smooth 5.0 s A/B crossfade loop.
@@ -888,7 +874,8 @@ impl Game<'_> {
         self.poll_diagnostics();
         self.show_skin_cloud();
         let model = self.refresh_shulkds_options_model();
-        let info = self.shulkds_options.last_focused_info.clone();
+        self.shulkds_options.prepared_for_bottom = true;
+        let info = self.build_focused_info(&model);
         let (w, h) = (batch.width, batch.height);
         let in_world = self.title.is_none();
 
@@ -1221,14 +1208,14 @@ impl Game<'_> {
         let tx = ix + 8.0;
         let mut ty = body_y + 8.0;
         let tw = iw - 16.0;
-        for line in wrap_lines(&self.gui.atlas, &info.title, tw, 2) {
+        for line in wrap_lines(&self.gui.atlas, info.title, tw, 2) {
             batch.text_scaled(&self.gui.atlas, &line, tx, ty, 1.0, COL_TEXT_WHITE, true);
             ty += 11.0;
         }
         ty += 2.0;
 
         let mut chip_x = tx;
-        if let Some(ref val) = info.value {
+        if let Some(val) = info.value {
             let vfit = fit_text(&self.gui.atlas, val, tw * 0.72);
             let vw = self.gui.atlas.font.width(&vfit) * 0.85 + 8.0;
             draw_value_pill(batch, &self.gui.atlas, chip_x, ty, vw, 12.0);
@@ -1244,7 +1231,7 @@ impl Game<'_> {
             chip_x += vw + 4.0;
         }
         if let Some(badge) = info.badge
-            && info.value.as_deref() != Some(badge)
+            && info.value != Some(badge)
         {
             let bw = self.gui.atlas.font.width(badge) * 0.82 + 8.0;
             if chip_x + bw <= ix + iw - 6.0 {
@@ -1271,7 +1258,7 @@ impl Game<'_> {
         let desc_scale = 0.88;
         let line_step = 10.0;
         let max_lines = (desc_avail_h / line_step).floor().max(1.0) as usize;
-        let desc_text = if let Some(ref b) = info.waiting_bind {
+        let instructions = info.waiting_bind.as_ref().map(|b| {
             if self.ui.options.selected_pad_action.is_some() {
                 format!(
                     "Press a gamepad button for \"{b}\".\n\nIts current button again unbinds it. \
@@ -1280,11 +1267,10 @@ impl Game<'_> {
             } else {
                 format!("Press any key to rebind \"{b}\".\n\nEsc unbinds it. B cancels.")
             }
-        } else {
-            info.description.clone()
-        };
+        });
+        let desc_text = instructions.as_deref().unwrap_or(info.description);
         let desc_w = tw / desc_scale;
-        for line in wrap_lines(&self.gui.atlas, &desc_text, desc_w, max_lines) {
+        for line in wrap_lines(&self.gui.atlas, desc_text, desc_w, max_lines) {
             batch.text_scaled(
                 &self.gui.atlas,
                 &line,
@@ -1348,8 +1334,11 @@ impl Game<'_> {
         batch: &mut HudBatch,
         rect: &ViewportRect,
     ) {
-        self.watch_pack_folder();
-        self.poll_diagnostics();
+        let snapshot = self.shulkds_options.bottom_model();
+        if snapshot.is_none() {
+            self.watch_pack_folder();
+            self.poll_diagnostics();
+        }
         let (bx, by, bw, bh) = (rect.x, rect.y, rect.width, rect.height);
         self.draw_shulkds_bottom_backdrop(batch, rect);
 
@@ -1358,7 +1347,7 @@ impl Game<'_> {
             return;
         }
 
-        let model = self.refresh_shulkds_options_model();
+        let model = snapshot.unwrap_or_else(|| self.refresh_shulkds_options_model());
         self.shulkds_options.hits.clear();
         self.shulkds_options.slider_tracks.clear();
 
@@ -2504,6 +2493,9 @@ impl Game<'_> {
                 }
             }
             BottomPointerAction::Up { .. } => {
+                if !self.shulkds_options.pointer_down {
+                    return;
+                }
                 let was_slider = self.shulkds_options.active_slider.take().is_some();
                 let was_scroll =
                     self.shulkds_options.drag_scrolling || self.shulkds_options.scrollbar_drag;
@@ -2811,7 +2803,13 @@ impl Game<'_> {
             .enumerate()
             .filter_map(|(i, r)| is_selectable(r).then_some(i))
             .collect();
-        if selectable.is_empty() && !matches!(button, Button::East | Button::Start) {
+        // Search and Clear must still work when the filter found nothing.
+        if selectable.is_empty()
+            && !matches!(
+                button,
+                Button::East | Button::Start | Button::North | Button::West
+            )
+        {
             return false;
         }
         let cur_pos = selectable
@@ -2985,7 +2983,7 @@ impl Game<'_> {
                 false
             }
             Button::West => {
-                if self.ui.options.shulkds_can_reset_keys() {
+                if self.ui.options.shulkds_can_reset_keys() && !selectable.is_empty() {
                     // The focused binding only: Reset All is a row and a button that ask first.
                     if let Some(ShulkdsOptKind::Action { act_idx, .. }) = model
                         .rows
@@ -3060,8 +3058,7 @@ impl Game<'_> {
     /// Signature used by `should_present_shulkds_bottom` to avoid unnecessary GPU redraws.
     pub(super) fn shulkds_options_bottom_sig(&self) -> u64 {
         let mut h = DefaultHasher::new();
-        format!("{:?}", self.ui.options.page()).hash(&mut h);
-        (self.ui.options.graphics_page_active() as u8).hash(&mut h);
+        self.ui.options.page().hash(&mut h);
         self.ui.options.shulkds_graphics_page_id().hash(&mut h);
         (self.ui.options.shulkds_can_undo_graphics() as u8).hash(&mut h);
         self.shulkds_options.focus_row.hash(&mut h);
@@ -3071,12 +3068,10 @@ impl Game<'_> {
         self.shulkds_options.last_page_key.hash(&mut h);
         self.ui.options.shulkds_search_value().hash(&mut h);
         self.ui.options.shulkds_waiting_for_bind().hash(&mut h);
-        // The rows as the top screen's draw just made them, whatever setting they show.
-        if let Some(model) = &self.shulkds_options.last_model {
-            format!("{:?}", model.rows).hash(&mut h);
-        }
+        // Includes all row values and actions. The dashboard separately tracks
+        // the background and theme, even when they are changed from another tab.
+        self.shulkds_options.model_revision.hash(&mut h);
         self.settings.language.hash(&mut h);
-        format!("{:?}", self.settings.extras).hash(&mut h);
         h.finish()
     }
 }
@@ -3084,6 +3079,76 @@ impl Game<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_two_screens_share_one_snapshot_only_within_a_frame() {
+        let mut state = ShulkdsOptionsState::default();
+        let mut model = ShulkdsPageModel {
+            page: Page::Main,
+            is_root: true,
+            title: "Options".into(),
+            description: String::new(),
+            breadcrumbs: vec![],
+            can_back: false,
+            rows: vec![ShulkdsOptRow {
+                label: "Controls".into(),
+                tooltip: String::new(),
+                active: true,
+                preview_key: "",
+                icon: None,
+                badge: None,
+                kind: ShulkdsOptKind::Action {
+                    act_idx: 0,
+                    value: None,
+                    has_submenu: true,
+                },
+            }],
+            acts: vec![Act::Push(Page::Controls)],
+        };
+        let upper = state.remember_model(model.clone());
+        state.prepared_for_bottom = true;
+        assert!(Arc::ptr_eq(&upper, &state.bottom_model().unwrap()));
+        let revision = state.model_revision;
+        // The upper HUD may be covered even if the lower one draws this frame.
+        state.begin_frame(true);
+        assert!(state.bottom_model().is_none());
+        assert!(Arc::ptr_eq(&upper, &state.remember_model(model.clone())));
+        assert_eq!(state.model_revision, revision);
+        model.rows[0].active = false;
+        state.remember_model(model.clone());
+        assert_eq!(state.model_revision, revision + 1);
+        // A new destination with the very same caption also replaces the hit target.
+        model.acts[0] = Act::Push(Page::Controller);
+        state.remember_model(model);
+        assert_eq!(state.model_revision, revision + 2);
+        state.begin_frame(false);
+        assert!(state.last_model.is_none());
+    }
+
+    #[test]
+    fn recent_previews_keep_pairs_together_and_are_released_on_exit() {
+        let mut state = ShulkdsOptionsState::default();
+        let clouds = state.preview_pixels("clouds").unwrap();
+        let a = clouds.first.as_ptr();
+        let b = clouds.second.as_ref().unwrap().as_ptr();
+        assert!(state.preview_pixels("vignette").unwrap().second.is_none());
+        state.preview_pixels("sky").unwrap();
+        let again = state.preview_pixels("clouds").unwrap();
+        assert_eq!(again.first.as_ptr(), a);
+        assert_eq!(again.second.as_ref().unwrap().as_ptr(), b);
+        state.preview_pixels("weather").unwrap();
+        assert!(state.preview_pixels("missing").is_none());
+        assert_eq!(
+            state
+                .recent_previews
+                .iter()
+                .map(|p| p.key)
+                .collect::<Vec<_>>(),
+            ["sky", "clouds", "weather"]
+        );
+        state.begin_frame(false);
+        assert!(state.recent_previews.is_empty());
+    }
 
     #[test]
     fn comparison_labels_match_split_previews() {

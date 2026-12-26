@@ -23,6 +23,7 @@ use super::{
 use horizon_client::{
     Result,
     creative::Creative,
+    dual_screen::{BottomPointerAction, PointerButton},
     gamepad::{self, Button, MenuNav, Rect},
     hud::{HudBatch, rgba},
     options_ui::{Event, Page},
@@ -68,6 +69,9 @@ struct Pending {
 /// Touch hit-testing and repeat state for the ShulkDS bottom-screen on-screen keyboard.
 #[derive(Default)]
 pub(super) struct ShulkdsOskUi {
+    /// A press on Close or Enter can dismiss the keyboard before the finger lifts.
+    /// Keep the release with that press even after `clear` drops the key rectangles.
+    pub(super) pointer_down: bool,
     /// Bottom-GUI bounding box (`[x, y, w, h]`) for each `(row, col)` key rendered this frame.
     pub(super) key_rects: Vec<(usize, usize, [f32; 4])>,
     /// Bottom-GUI bounding box for the header `[Paste]` action button.
@@ -81,6 +85,24 @@ pub(super) struct ShulkdsOskUi {
 }
 
 impl ShulkdsOskUi {
+    pub(super) fn owns_pointer(&mut self, open: bool, action: BottomPointerAction) -> bool {
+        match action {
+            BottomPointerAction::Down {
+                button: PointerButton::Primary,
+            } => {
+                self.pointer_down = open;
+            }
+            BottomPointerAction::Up {
+                button: PointerButton::Primary,
+            } => {
+                return std::mem::take(&mut self.pointer_down) || open;
+            }
+            BottomPointerAction::Move if self.pointer_down => return true,
+            _ => {}
+        }
+        open
+    }
+
     pub(super) fn clear(&mut self) {
         self.key_rects.clear();
         self.paste_rect = None;
@@ -586,6 +608,11 @@ impl Game<'_> {
             }
             if close_and_back {
                 self.pad.menu.repeat = None;
+                // In split settings, B is the keyboard's Close action. Passing
+                // it on to Back would discard the query or leave the page.
+                if self.shulkds_options_split_active() {
+                    return Ok(());
+                }
             } else {
                 if matches!(
                     button,
@@ -2198,6 +2225,25 @@ mod tests {
         assert!(!pointer_step_nudges_slider(false, false, Screen::Options));
         assert!(pointer_step_nudges_slider(true, false, Screen::Options));
         assert!(pointer_step_nudges_slider(true, true, Screen::Inventory));
+    }
+
+    #[test]
+    fn a_touch_that_closes_the_keyboard_cannot_activate_the_menu_behind_it() {
+        let mut keyboard = super::ShulkdsOskUi::default();
+        let button = PointerButton::Primary;
+        let down = BottomPointerAction::Down { button };
+        let up = BottomPointerAction::Up { button };
+        assert!(keyboard.owns_pointer(true, down));
+        keyboard.clear();
+        assert!(keyboard.owns_pointer(false, BottomPointerAction::Move));
+        assert!(keyboard.owns_pointer(false, up));
+        assert!(!keyboard.pointer_down);
+        assert!(!keyboard.owns_pointer(false, down));
+        assert!(!keyboard.owns_pointer(false, up));
+        // A cancelled touch must not swallow the next gesture.
+        assert!(keyboard.owns_pointer(true, down));
+        keyboard.clear();
+        assert!(!keyboard.owns_pointer(false, down));
     }
 
     #[test]

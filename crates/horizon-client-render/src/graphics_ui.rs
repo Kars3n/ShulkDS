@@ -137,6 +137,15 @@ fn h(opt: H, cost: Cost, text: &'static str) -> Setting {
 
 type Rows = Vec<(Page, Vec<(&'static str, Vec<Setting>)>)>;
 
+/// Only the layout is fixed. Visibility, translations, values and hardware support
+/// are still evaluated when the menu is drawn.
+pub(crate) fn layout(phone: bool) -> &'static Rows {
+    use std::sync::LazyLock;
+    static PHONE: LazyLock<Rows> = LazyLock::new(|| rows_for(true));
+    static DESKTOP: LazyLock<Rows> = LazyLock::new(|| rows_for(false));
+    if phone { &PHONE } else { &DESKTOP }
+}
+
 /// Every page's settings on this device.
 pub fn rows() -> Rows {
     rows_for(cfg!(target_os = "android"))
@@ -1496,11 +1505,11 @@ impl GraphicsUi {
         self.picked = Some(page);
         self.scroll.amount = 0.0;
     }
-    pub fn shulkds_has_page(&self, s: &Settings, page: Page) -> bool {
-        let (lines, _) = self.lines(s);
-        self.query().is_empty()
-            || lines.iter().any(|l| l.page == page)
-            || rows_for(self.phone)
+    pub fn shulkds_has_page(&self, _s: &Settings, page: Page) -> bool {
+        // A matching line can only come from an existing group. Even tabs with
+        // no search matches remain available so the player can switch pages.
+        self.search.value.trim().is_empty()
+            || layout(self.phone)
                 .iter()
                 .any(|(p, g)| *p == page && !g.is_empty())
     }
@@ -1560,15 +1569,16 @@ impl GraphicsUi {
         let query = self.query();
         let mut lines = Vec::new();
         let mut y: f32 = 0.0;
-        for (page, groups) in rows_for(self.phone) {
+        for &(page, ref groups) in layout(self.phone) {
             if query.is_empty() && page != self.page {
                 continue;
             }
             let groups: Vec<(&'static str, Vec<Setting>)> = groups
-                .into_iter()
-                .map(|(name, rows)| {
+                .iter()
+                .map(|&(name, ref rows)| {
                     let rows = rows
-                        .into_iter()
+                        .iter()
+                        .copied()
                         .filter(|r| shown(r.item, s))
                         .filter(|r| {
                             query.is_empty()
@@ -2525,6 +2535,17 @@ impl GraphicsUi {
     pub fn typing(&self) -> bool {
         self.focus == Some(Target::Search)
     }
+    /// The split menu opens the editor without drawing the desktop search box,
+    /// which normally keeps the edit box and the active target in sync.
+    pub(crate) fn focus_search(&mut self, focused: bool) {
+        self.search.focused = focused;
+        if focused {
+            self.focus = Some(Target::Search);
+            self.can_change_value = false;
+        } else if self.typing() {
+            self.focus = None;
+        }
+    }
     /// Text typed into the search field (the keyboard, a controller's on-screen keyboard).
     pub fn type_text(&mut self, text: &str) {
         if !text.is_empty() {
@@ -2550,7 +2571,7 @@ impl GraphicsUi {
         true
     }
     /// The search changed: the list starts over at its top.
-    fn searched(&mut self) {
+    pub(crate) fn searched(&mut self) {
         self.scroll.amount = 0.0;
         self.picked = None;
     }

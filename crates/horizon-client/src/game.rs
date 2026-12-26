@@ -16544,6 +16544,7 @@ impl Game<'_> {
                 r.viewport_override = None;
             }
         }
+        self.shulkds_options.begin_frame(self.screen == Screen::Options);
         let mut hud = horizon_client::spans::time("hud", || self.hud(size));
         self.draw_controlify_radial_menu(&mut hud);
         // ShulkDS Bottom Screen & Clamshell Hinge rendering
@@ -18212,7 +18213,7 @@ impl Game<'_> {
                     let norm_y = (position.y as f32 / sh).clamp(0.0, 1.0);
                     self.shulkds.dashboard.norm_pointer_x = norm_x;
                     self.shulkds.dashboard.norm_pointer_y = norm_y;
-                    if self.shulkds.dashboard.pointer_down {
+                    if self.shulkds_bottom_pointer_held() {
                         self.handle_bottom_screen_pointer(
                             norm_x,
                             norm_y,
@@ -18442,6 +18443,9 @@ impl Game<'_> {
             self.drag_button = None;
             self.shulkds.dashboard.pointer_down = false;
             self.shulkds_title.pointer_down = false;
+            self.shulkds_options.cancel_pointer();
+            self.pad.menu.shulkds_osk.pointer_down = false;
+            self.pad.menu.shulkds_osk.clear();
             if !self.pad.in_use && !self.pad.menu.keyboard {
                 self.cursor = (-10000.0, -10000.0);
             }
@@ -18908,7 +18912,7 @@ impl Game<'_> {
                             if (bottom.width > 0.0
                                 && bottom.height > 0.0
                                 && bottom.contains(px, py))
-                                || self.shulkds.dashboard.pointer_down
+                                || self.shulkds_bottom_pointer_held()
                             {
                                 let norm_x =
                                     ((px - bottom.x) / bottom.width.max(1.0)).clamp(0.0, 1.0);
@@ -18919,7 +18923,7 @@ impl Game<'_> {
                                     norm_y,
                                     horizon_client::dual_screen::BottomPointerAction::Move,
                                 );
-                                if self.shulkds.dashboard.pointer_down {
+                                if self.shulkds_bottom_pointer_held() {
                                     return Ok(());
                                 }
                             }
@@ -18984,7 +18988,7 @@ impl Game<'_> {
                             && ((bottom.width > 0.0
                                 && bottom.height > 0.0
                                 && bottom.contains(px, py))
-                                || self.shulkds.dashboard.pointer_down)
+                                || self.shulkds_bottom_pointer_held())
                         {
                             let norm_x = ((px - bottom.x) / bottom.width.max(1.0)).clamp(0.0, 1.0);
                             let norm_y = ((py - bottom.y) / bottom.height.max(1.0)).clamp(0.0, 1.0);

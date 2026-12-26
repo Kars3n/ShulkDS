@@ -1887,7 +1887,7 @@ impl Game<'_> {
         }
 
         // Card 6: Dimension Diorama + Non-Overlapping Biome & Dimension Label
-        let (_, biome_title) = self.current_biome_id_and_name();
+        let biome_title = self.current_biome_name();
         let (dim_name, dim_col) = self.current_dimension_info();
         let dim_id = self.dim.id();
         self.draw_slate_card(batch, rm.rx, rm.biome_y, rm.rw, rm.biome_h, None);
@@ -2995,20 +2995,29 @@ impl Game<'_> {
         );
         mix_bytes(&mut h, self.dim.id().as_bytes());
         mix_bytes(&mut h, &self.shulkds_update_sig().to_le_bytes());
-        mix_bytes(&mut h, &[u8::from(self.shulkds_options_split_active())]);
-        if self.shulkds_options_split_active() {
+        let options = self.shulkds_options_split_active();
+        let dashboard = !options && self.title.is_none() && !osk_open;
+        mix_bytes(&mut h, &[u8::from(options)]);
+        if options {
             mix_bytes(&mut h, &self.shulkds_options_bottom_sig().to_le_bytes());
         }
-        for button in self.settings.extras.quick_buttons {
-            mix_bytes(
-                &mut h,
-                &[button as u8, u8::from(self.quick_button_face(button).1)],
-            );
+        if dashboard {
+            // The six non-switch values (FSR, camera, etc.) are already in
+            // the signature above. Only format button labels when drawing.
+            for button in self.settings.extras.quick_buttons {
+                let on = button
+                    .extra()
+                    .and_then(|item| item.switch(&self.settings.extras));
+                mix_bytes(&mut h, &[button as u8, u8::from(on == Some(true))]);
+            }
+            mix_opt_stack(&mut h, self.carried.as_ref());
+            let active = self.shulkds.dashboard.active_slot.unwrap_or(self.selected);
+            if let Some(slot) = self.inventory.get(active) {
+                mix_opt_stack(&mut h, slot.as_ref());
+            } else {
+                mix_opt_stack(&mut h, self.slot_view(active).as_ref());
+            }
         }
-        mix_opt_stack(&mut h, self.carried.as_ref());
-        let active_slot_idx = self.shulkds.dashboard.active_slot.unwrap_or(self.selected);
-        let active_slot_stack = self.slot_view(active_slot_idx);
-        mix_opt_stack(&mut h, active_slot_stack.as_ref());
         mix_bytes(
             &mut h,
             &(self.shulkds.dashboard.active_slot.unwrap_or(usize::MAX) as u64).to_le_bytes(),
@@ -3030,7 +3039,7 @@ impl Game<'_> {
         if let Some(status) = self.shulkds.dashboard.current_status() {
             mix_bytes(&mut h, status.as_bytes());
         }
-        if let Some(title) = self.title.as_ref() {
+        if !options && let Some(title) = self.title.as_ref() {
             mix_bytes(&mut h, &self.shulkds_title.hud_signature().to_le_bytes());
             mix_bytes(&mut h, &title.bottom_state_sig().to_le_bytes());
         }
@@ -3053,20 +3062,27 @@ impl Game<'_> {
             let blink = ((self.started.elapsed().as_millis() / 450) % 2) as u8;
             mix_bytes(&mut h, &[blink]);
         }
-        for slot in self.inventory.iter().take(9) {
-            mix_opt_stack(&mut h, slot.as_ref());
-        }
-        if self.shulkds.dashboard.active_tab == DashboardTab::Inventory {
-            for slot in 9..36 {
-                mix_opt_stack(&mut h, self.slot_view(slot).as_ref());
+        if dashboard {
+            for slot in self.inventory.iter().take(9) {
+                mix_opt_stack(&mut h, slot.as_ref());
             }
-            for slot in 500..=504 {
-                mix_opt_stack(&mut h, self.slot_view(slot).as_ref());
+            if self.shulkds.dashboard.active_tab == DashboardTab::Inventory {
+                for slot in self
+                    .inventory
+                    .iter()
+                    .skip(9)
+                    .take(27)
+                    .chain(&self.armor)
+                    .chain(std::iter::once(&self.offhand))
+                {
+                    mix_opt_stack(&mut h, slot.as_ref());
+                }
             }
         }
+        let watch_map = dashboard && self.shulkds.dashboard.active_tab == DashboardTab::Minimap;
         let mut telemetry_sig: u64 = 0xcbf2_9ce4_8422_2325;
-        if self.shulkds.dashboard.active_tab == DashboardTab::Minimap {
-            let biome_id = self.current_biome_id_and_name().0;
+        if watch_map {
+            let biome_id = self.current_biome().map_or(u16::MAX, |(id, _)| id);
             mix_bytes(&mut h, &biome_id.to_le_bytes());
             let [px, py, pz] = self.player_position();
             mix_bytes(
@@ -3090,6 +3106,7 @@ impl Game<'_> {
         }
         let now = Instant::now();
         let touch_active = self.shulkds.dashboard.pointer_down
+            || (osk_open && self.pad.menu.shulkds_osk.pointer_down)
             || self.shulkds_title.pointer_down
             || self.shulkds.dashboard.last_bottom_touch.is_some_and(|t| {
                 now.saturating_duration_since(t) < std::time::Duration::from_millis(250)
@@ -3101,9 +3118,8 @@ impl Game<'_> {
             .map_or(std::time::Duration::MAX, |t| {
                 now.saturating_duration_since(t)
             });
-        let map_telemetry_dirty = self.title.is_none()
-            && self.shulkds.dashboard.active_tab == DashboardTab::Minimap
-            && telemetry_sig != self.shulkds.dashboard.last_bottom_telemetry_sig;
+        let map_telemetry_dirty =
+            watch_map && telemetry_sig != self.shulkds.dashboard.last_bottom_telemetry_sig;
         let should_present = touch_active
             || h != self.shulkds.dashboard.last_bottom_sig
             || (map_telemetry_dirty && elapsed >= std::time::Duration::from_millis(66))
@@ -3116,6 +3132,14 @@ impl Game<'_> {
         should_present
     }
 
+    /// The emulated display must still receive a drag or release outside its bounds.
+    pub(super) fn shulkds_bottom_pointer_held(&self) -> bool {
+        self.shulkds.dashboard.pointer_down
+            || self.shulkds_title.pointer_down
+            || self.pad.menu.shulkds_osk.pointer_down
+            || (self.shulkds_options.pointer_down && self.shulkds_options_split_active())
+    }
+
     /// Primary input handler for normalized touch/pointer events on the bottom screen.
     pub fn handle_bottom_screen_pointer(
         &mut self,
@@ -3123,15 +3147,16 @@ impl Game<'_> {
         norm_y: f32,
         action: BottomPointerAction,
     ) {
-        if !matches!(action, BottomPointerAction::Move)
-            || self.shulkds.dashboard.pointer_down
-            || self.shulkds_title.pointer_down
-        {
+        if !matches!(action, BottomPointerAction::Move) || self.shulkds_bottom_pointer_held() {
             let now = Instant::now();
             self.last_input = now;
             self.shulkds.dashboard.last_bottom_touch = Some(now);
         }
-        if self.shulkds_osk_open() {
+        let osk_open = self.shulkds_osk_open();
+        if self.pad.menu.shulkds_osk.owns_pointer(osk_open, action) {
+            if !osk_open {
+                return;
+            }
             let rect = self.shulkds_bottom_gui_rect();
             let nx = norm_x.clamp(0.0, 1.0);
             let ny = norm_y.clamp(0.0, 1.0);
@@ -3143,17 +3168,15 @@ impl Game<'_> {
             match action {
                 BottomPointerAction::Down { button } => {
                     if button == PointerButton::Primary {
-                        self.shulkds.dashboard.pointer_down = true;
                         let _ = self.handle_shulkds_osk_pointer(Some(pos), Some(true));
                     }
                 }
                 BottomPointerAction::Move => {
-                    if self.shulkds.dashboard.pointer_down {
+                    if self.pad.menu.shulkds_osk.pointer_down {
                         let _ = self.handle_shulkds_osk_pointer(Some(pos), None);
                     }
                 }
                 BottomPointerAction::Up { .. } => {
-                    self.shulkds.dashboard.pointer_down = false;
                     let _ = self.handle_shulkds_osk_pointer(Some(pos), Some(false));
                 }
                 BottomPointerAction::Scroll { .. } => {}
@@ -4132,31 +4155,32 @@ impl Game<'_> {
             .join(" ")
     }
 
-    fn current_biome_id_and_name(&self) -> (u16, String) {
+    fn current_biome(&self) -> Option<(u16, &str)> {
         let [px, py, pz] = self.player_position();
         let (bx, by, bz) = (px.floor() as i32, py.floor() as i32, pz.floor() as i32);
-        if let Some(chunk) = self.world.chunks.get(&(bx >> 4, bz >> 4)) {
-            let biome_id = chunk.biome(bx, by, bz);
-            let biomes = world_biomes!(self);
-            if let Some(entry) = biomes.list.get(usize::from(biome_id)) {
-                let full = entry.name.as_str();
-                let (ns, slug) = full.split_once(':').unwrap_or(("minecraft", full));
-                let key = format!("biome.{ns}.{slug}");
-                let title = self
-                    .pack
-                    .names
-                    .display_get(&key)
-                    .filter(|s| !s.is_empty() && s != &key)
-                    .unwrap_or_else(|| Self::format_biome_slug(slug));
-                return (biome_id, title);
-            }
+        let chunk = self.world.chunks.get(&(bx >> 4, bz >> 4))?;
+        let id = chunk.biome(bx, by, bz);
+        let entry = world_biomes!(self).list.get(usize::from(id))?;
+        Some((id, entry.name.as_str()))
+    }
+
+    fn current_biome_name(&self) -> String {
+        if let Some((_, full)) = self.current_biome() {
+            let (ns, slug) = full.split_once(':').unwrap_or(("minecraft", full));
+            let key = format!("biome.{ns}.{slug}");
+            return self
+                .pack
+                .names
+                .display_get(&key)
+                .filter(|s| !s.is_empty() && s != &key)
+                .unwrap_or_else(|| Self::format_biome_slug(slug));
         }
         let fallback = match self.dim.id() {
             "minecraft:the_nether" => "Nether Wastes",
             "minecraft:the_end" => "The End",
             _ => "Plains",
         };
-        (u16::MAX, fallback.to_owned())
+        fallback.to_owned()
     }
 
     fn draw_dimension_thumbnail(
@@ -4450,7 +4474,7 @@ impl Game<'_> {
         if !self.shulkds_emulated() || self.pad_synthetic_input() {
             return false;
         }
-        if !pressed && self.shulkds.dashboard.pointer_down {
+        if !pressed && self.shulkds_bottom_pointer_held() {
             return true;
         }
         let Some((rx, ry)) = self.raw_cursor else {
@@ -4479,7 +4503,7 @@ impl Game<'_> {
         } else {
             (false, 0.0, 0.0)
         };
-        if in_bottom || (!pressed && self.shulkds.dashboard.pointer_down) {
+        if in_bottom || (!pressed && self.shulkds_bottom_pointer_held()) {
             let action = if pressed {
                 BottomPointerAction::Down { button }
             } else {
